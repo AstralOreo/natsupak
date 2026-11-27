@@ -13,7 +13,8 @@
 - Settings: stacked sections with label-left/control-right rows (`.set-row` in `app.css`), new in-game defaults editor (Video / Controls / Sound / Key bindings with `Slider.svelte`, `KeyBinding.svelte`, master "Customize the game's settings" switch, Reset to default; turning it off clears the template after a confirmation). `GameSettings` and `InstanceSettings` use the same row layout.
 - Mods tab: a mod's icon and name open its Modrinth project page when the file is known there (menu item too); Back on that page returns to the instance, and the page's install target is that instance.
 - Instances page right-click menu follows the user's screenshot (icons, dividers, external arrows): Add Content, Move to…, View Instance, Open Folder, Create logs.zip, Change Image…, Instance Options, Clone as…, Share as Modpack…, Delete. New Tauri commands `set_instance_group`, `clone_instance`, `export_logs`; dialogs in `InstanceDialogs.svelte`.
-- **Dividers test (awaiting the user's verdict):** `--sep` in `app.css` draws lines between settings rows, instance list rows and menu items. Keep it, or set `--sep: 0px` (and remove the border lines) if the user does not like it.
+- **Dividers: kept (the user liked them).** `--sep` in `app.css` draws lines between settings rows, instance list rows and menu items.
+- Delete instance uses an in-app dialog (`DeleteDialog.svelte`, driven by `app.deleteRequest`) instead of the system prompt; every `Modal` now has a close X. No backup checkbox: there is no backup feature.
 - **Next:** the user looks at the pages (Settings, Instance settings, Project, Mods tab, Browse, Home, Downloads, Accounts) and lists what still looks like a web page; fix from there.
 
 ## M7 packaging done (2026-11-27)

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { X } from "@lucide/svelte";
   import type { Snippet } from "svelte";
 
   // Native <dialog>: focus trapping, Escape to close and inert background for free.
@@ -36,6 +37,7 @@
   }}
 >
   {#if open}
+    <button type="button" class="x" aria-label="Close" onclick={() => (open = false)}><X size={16} /></button>
     <h2>{title}</h2>
     <div class="body">{@render children()}</div>
     {#if footer}
@@ -57,6 +59,27 @@
 
   dialog::backdrop {
     background: rgb(10 12 20 / 0.55);
+  }
+
+  .x {
+    position: absolute;
+    top: var(--s2);
+    right: var(--s2);
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-faint);
+    cursor: pointer;
+  }
+
+  .x:hover {
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .body {

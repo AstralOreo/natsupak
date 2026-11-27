@@ -1,5 +1,6 @@
 <script lang="ts">
   import Rail from "./components/Rail.svelte";
+  import DeleteDialog from "./components/DeleteDialog.svelte";
   import Toasts from "./components/Toasts.svelte";
   import { app } from "./lib/store.svelte";
   import Accounts from "./views/Accounts.svelte";
@@ -43,6 +44,7 @@
     </main>
   </div>
 {/if}
+<DeleteDialog />
 <Toasts />
 
 <style>

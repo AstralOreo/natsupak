@@ -69,6 +69,8 @@ class AppStore {
   /** Per-instance console, replaced (not mutated) on each batch. */
   logs = $state.raw<Record<string, LogEntry[]>>({});
   toasts = $state<Toast[]>([]);
+  /** An instance waiting for the delete confirmation dialog. */
+  deleteRequest = $state<{ inst: Instance; resolve: (ok: boolean) => void } | null>(null);
 
   activeAccount = $derived(this.accounts.accounts.find((a) => a.uuid === this.accounts.active) ?? null);
   activeTasks = $derived(this.tasks.filter((t) => !t.finished));

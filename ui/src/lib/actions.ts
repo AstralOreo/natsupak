@@ -1,15 +1,12 @@
 // Instance actions shared by the context menu and the detail page.
 
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import { api, message } from "./api";
 import { app } from "./store.svelte";
 import type { Instance } from "./types";
 
 export async function deleteInstance(inst: Instance): Promise<boolean> {
-  const ok = await ask(
-    `This permanently deletes "${inst.config.name}", including its worlds, screenshots and settings.`,
-    { title: "Delete instance?", kind: "warning", okLabel: "Delete instance", cancelLabel: "Keep it" },
-  );
+  const ok = await new Promise<boolean>((resolve) => (app.deleteRequest = { inst, resolve }));
   if (!ok) return false;
   try {
     await api.deleteInstance(inst.id);

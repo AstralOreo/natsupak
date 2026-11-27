@@ -16,7 +16,7 @@
  * pink (dark) or brown (light) for primary actions. Red is kept for danger and
  * the wordmark, so it never competes with the accent.
  */
-/* TEST: thin dividers between rows and items. Set --sep to 0px to turn them all off. */
+/* Thin dividers between rows and items (the user chose to keep them). Set --sep to 0px to turn them all off. */
 :root {
   --sep: 1px;
 }
