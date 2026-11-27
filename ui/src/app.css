@@ -1,3 +1,14 @@
+/* Fredoka (SIL OFL, see assets/fonts/OFL.txt): one variable file, latin
+ * subset, for headings, buttons, tabs and the wordmark. Body text stays on
+ * the system font for legibility at 13px. */
+@font-face {
+  font-family: "Fredoka";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("./assets/fonts/Fredoka-latin.woff2") format("woff2");
+}
+
 /*
  * Design tokens. Every color is a variable so the GTK theme sync (M6) can
  * override them at runtime from the XDG settings portal.
@@ -40,6 +51,7 @@
   --s6: 32px;
 
   --font: system-ui, sans-serif;
+  --font-brand: "Fredoka", var(--font);
   --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "DejaVu Sans Mono", monospace;
 
   font-family: var(--font);
@@ -97,6 +109,13 @@ p {
   margin: 0;
 }
 
+h1,
+h2,
+h3,
+.brand {
+  font-family: var(--font-brand);
+}
+
 h1 {
   font-size: 24px;
   font-weight: 600;
@@ -149,6 +168,7 @@ h3 {
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
+  font-family: var(--font-brand);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;

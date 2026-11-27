@@ -1,20 +1,16 @@
 # Restart
 
 ## Current state (2026-11-27)
-- **M4 checked:** dependency resolution, the channel-safe update check, pins and enable/disable all exist in `crates/natsu-mods/src/content.rs`. Marked ✅ in the spec.
-- **M5 done:** `.mrpack` import/export.
-  - Core: `crates/natsu-mods/src/mrpack.rs`, with 5 new unit tests (path traversal, loader keys, field names, override round trip, escaping zip entries).
-  - CLI: `natsu pack import|export`.
-  - Tauri: `src-tauri/src/modpacks.rs`. `content_install` was refactored to use the shared `run_task`.
-  - UI: an Import button on My Instances, and `ExportPackDialog.svelte` from the instance ⋯ menu.
-- **Rename to natsupak:** the `natsu-launcher` migration shims were removed from `natsu-core/src/config.rs` and `natsu-auth/src/store.rs`. No legacy data was left to migrate.
-- **Checks:**
-  - `cargo test --workspace`: 50 passed, 1 ignored.
-  - `cargo clippy`: 2 warnings, both in older code.
-  - `npm run check`: 0 errors, 0 warnings. `npm run build`: OK.
-  - End to end: imported Fabulously Optimized 6.5.0 (50 downloads, 63 overrides, Fabric 0.19.3 resolved) into a throwaway data folder and re-exported it. The index was identical (same paths and SHA-512s). A name clash got " (2)" added. A failed download left no instance behind.
-- **Not verified:** the GUI was not clicked through, and the imported pack was not launched.
-- **Blocker:** renaming the remote repo to natsupak needs the user to do it in Gitea.
+- **M5 done:** `.mrpack` import/export. Core in `natsu-mods/src/mrpack.rs`, the `natsu pack` CLI, Tauri `modpacks.rs`, and the UI (Import button, Export dialog). Tested end to end against Fabulously Optimized 6.5.0.
+- **Rename:** the remote is now `https://gitea.natsuchan.net/alexys/Natsupak`. The legacy `natsu-launcher` shims are removed. The local folder is still `~/Projects/NatsuLauncher` (see backlog).
+- **Icons:** stored at 512px and pinned edge to edge (the user reported pixellated icons that didn't fill their tile).
+- **Scroll lag:** the forced `WEBKIT_DISABLE_DMABUF_RENDERER=1` was removed. The user confirmed scrolling is smoother and the window renders on Hyprland + Intel.
+- **Branding** from the user's design board:
+  - The N monogram is the app icon and rail logo, centred on the N (not the tail), as the user asked.
+  - The mascot + wordmark lockup is on the first-run screen.
+  - Fredoka is used for headings, buttons and tabs.
+- **Checks:** `cargo test --workspace` 50 passed + the icon tests; `npm run check` 0/0; `npm run build` OK; dev app logs clean.
+- **Not seen by the user yet:** the first-run lockup appears only before a data folder is chosen. To preview it, run with a temporary `XDG_CONFIG_HOME`.
 
 ## Next action
-Once the user renames the repo in Gitea, run `git remote set-url origin https://gitea.natsuchan.net/alexys/natsupak`, push, and rename the local folder to `~/Projects/natsupak`. Then check M5 in `npm run tauri dev` (see backlog P1).
+Get the user's feedback on the new branding in the running dev app. Then decide whether to bring the brand palette into the UI theme (backlog P2).

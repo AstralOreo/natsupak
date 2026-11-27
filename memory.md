@@ -32,6 +32,12 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
 - With zlib-ng (CachyOS, Fedora 40+), Forge checksum mismatches are expected. The launcher logs a warning and continues.
 - CurseForge support is deferred because it needs an API key.
 - Name: the project is **Natsupak** everywhere (config `~/.config/natsupak`, keyring application `natsupak`). The old `natsu-launcher` migration shims were removed on 2026-11-27, at the user's request, after checking that no legacy config or keyring entries were left.
+- Branding (2026-11-27, from the user's `Natsupak Logo.html` design board):
+  - App/window icon and rail logo: the "N monogram" (`ui/public/logo.svg`, pink colourway), centred on the N itself with the tail ignored. The PNGs in `src-tauri/icons/` are rendered from it with `rsvg-convert`.
+  - Mascot + "Natsu**pak**" wordmark lockup on the first-run screen (`ui/src/assets/mascot.webp`, 512px).
+  - Font: Fredoka (variable, latin subset, SIL OFL; `ui/src/assets/fonts/`) for h1–h3, `.btn`, tabs and `.brand`. Body text stays on the system font.
+  - Brand palette: cream `#fbf1e8`, pink `#f6c6b8`, brown `#3b2420`, red `#c0283a`, light red `#f6a1a8`. The UI accent is still the old orange.
+- WebKitGTK DMA-BUF rendering is left on (since 2026-11-27); forcing it off made scrolling laggy. `WEBKIT_DISABLE_DMABUF_RENDERER=1` is the documented fallback for a blank window.
 - `.mrpack` import refuses index paths that are absolute or contain `..`, and skips override entries that escape the folder or are symlinks. It only uses HTTPS download URLs, verified by SHA-1. Export leaves out disabled files.
 
 ## Git

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Natsupak">
+  <rect width="200" height="200" rx="46" fill="#f6c6b8"/>
+  <!-- Centred on the N itself (stroke bounds 43–131 × 45–163); the tail hangs left of it. -->
+  <g transform="translate(13 -4)">
+    <path d="M56 146 C44 146 38 162 26 160 C14 158 10 136 2 138" fill="none" stroke="#ff8fb1" stroke-width="7" stroke-linecap="round"/>
+    <path d="M56 150 V58 L118 150 V58" fill="none" stroke="#3b2420" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="39" y="106" width="34" height="20" rx="9" fill="#c0283a"/>
+  </g>
+</svg>

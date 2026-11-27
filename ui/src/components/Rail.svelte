@@ -17,7 +17,7 @@
 </script>
 
 <nav class="rail" aria-label="Main">
-  <img class="logo" src="/icon.png" alt="Natsupak" draggable="false" />
+  <img class="logo" src="/logo.svg" alt="Natsupak" draggable="false" />
 
   {#each items as item (item.view)}
     <button

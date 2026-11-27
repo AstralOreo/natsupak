@@ -287,6 +287,7 @@
     background: transparent;
     color: var(--text-dim);
     font: inherit;
+    font-family: var(--font-brand);
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;

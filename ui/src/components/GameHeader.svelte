@@ -49,6 +49,7 @@
     background: transparent;
     color: var(--text-dim);
     font: inherit;
+    font-family: var(--font-brand);
     font-size: 16px;
     font-weight: 600;
     white-space: nowrap;

@@ -18,13 +18,9 @@ use tauri::Manager;
 use crate::state::AppState;
 
 fn main() {
-    // WebKitGTK's DMA-BUF renderer leaves the window blank on some
-    // GPU/compositor combinations (seen on Hyprland + Intel). Users can opt
-    // back in by setting the variable themselves.
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        // SAFETY: single-threaded at this point, before Tauri starts any threads.
-        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
-    }
+    // WebKitGTK's DMA-BUF renderer is left on: turning it off made scrolling
+    // laggy. Older WebKitGTK showed a blank window with it on some GPU and
+    // compositor setups; run with WEBKIT_DISABLE_DMABUF_RENDERER=1 if so.
 
     let config = Config::load().unwrap_or_else(|e| {
         eprintln!("natsupak: {e}; using default settings");

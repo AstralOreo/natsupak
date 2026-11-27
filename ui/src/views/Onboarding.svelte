@@ -1,4 +1,5 @@
 <script lang="ts">
+  import mascot from "../assets/mascot.webp";
   import { open } from "@tauri-apps/plugin-dialog";
   import { api, message } from "../lib/api";
   import { app } from "../lib/store.svelte";
@@ -31,7 +32,10 @@
 
 <main class="onboarding">
   <form class="panel" onsubmit={save}>
-    <img src="/icon.png" alt="" width="72" height="72" />
+    <div class="lockup">
+      <div class="mascot"><img src={mascot} alt="" draggable="false" /></div>
+      <span class="wordmark brand">Natsu<span>pak</span></span>
+    </div>
     <h1>Choose where your games live</h1>
     <p class="dim">
       Natsupak keeps instances, Minecraft versions, Java runtimes and downloads in one folder. Plan for a few
@@ -55,6 +59,51 @@
     height: 100%;
     padding: var(--s6);
     background: radial-gradient(ellipse 80% 50% at 50% 110%, var(--accent-soft), transparent 70%), var(--bg);
+  }
+
+  .lockup {
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
+    margin-bottom: var(--s2);
+  }
+
+  /* Placement from the logo board: the artwork is drawn larger than its
+     circle and nudged so the face sits in the middle. */
+  .mascot {
+    position: relative;
+    flex: none;
+    width: 84px;
+    height: 84px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: #f6c6b8;
+    box-shadow: 0 0 0 3px #3b2420;
+  }
+
+  .mascot img {
+    position: absolute;
+    left: -10px;
+    top: -2px;
+    width: 104px;
+    height: 104px;
+    max-width: none;
+  }
+
+  .wordmark {
+    font-size: 54px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    color: var(--text);
+  }
+
+  .wordmark span {
+    color: #c0283a;
+  }
+
+  :global(:root:not([data-scheme="light"])) .wordmark span {
+    color: #f6a1a8;
   }
 
   .panel {

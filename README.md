@@ -41,5 +41,9 @@ that Modrinth knows by hash. Other enabled content, plus `config`, `defaultconfi
 bundled. Disabled files are left out. In the app, use **Import** on My Instances and
 **Export as modpack…** in an instance's ⋯ menu.
 
+If the desktop window stays blank (seen with older WebKitGTK on some GPU and
+compositor setups), start it with `WEBKIT_DISABLE_DMABUF_RENDERER=1`. That
+slows scrolling down, so it is not the default.
+
 Desktop app: `cd ui && npm install && npm run tauri dev` (or `npm run tauri build`
 for `target/release/natsupak`).
