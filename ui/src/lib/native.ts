@@ -21,7 +21,41 @@ function browserShortcut(e: KeyboardEvent): boolean {
   return k === "a" && !editable(e.target); // select-all outside text fields
 }
 
+/** Tab only moves between fields and inside dialogs; elsewhere it would just
+ *  highlight whatever happens to be next in the page. */
+function tabAllowed(t: EventTarget | null): boolean {
+  return editable(t) || (t instanceof HTMLElement && !!t.closest("dialog[open]"));
+}
+
 export function installNativeFeel() {
+  // Tabbing into a text field selects all of its text; put the caret at the end instead.
+  let tabbed = false;
+  document.addEventListener("focusin", (e) => {
+    if (!tabbed) return;
+    tabbed = false;
+    const t = e.target;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) {
+      try {
+        const end = t.value.length;
+        t.setSelectionRange(end, end);
+      } catch {
+        /* number inputs and the like have no selection */
+      }
+    }
+  });
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Tab") return;
+      if (tabAllowed(e.target)) {
+        tabbed = true;
+        setTimeout(() => (tabbed = false), 100);
+      } else {
+        e.preventDefault();
+      }
+    },
+    { capture: true },
+  );
   document.addEventListener("contextmenu", (e) => {
     if (!editable(e.target)) e.preventDefault();
   });
