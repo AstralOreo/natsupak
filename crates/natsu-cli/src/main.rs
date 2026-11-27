@@ -12,7 +12,7 @@ use natsu_auth::{Authenticator, KeyringStore};
 use natsu_core::{
     Downloader,
     account::LaunchAccount,
-    config::Config,
+    config::{Config, GameDefaults},
     install::{Events, TaskEvent, prepare_version, resolve_version_id},
     instance::{Instance, Loader, LoaderKind},
     launch::{LogStream, build_command, find_crash_report, instance_features, stage_instance},
@@ -248,7 +248,7 @@ async fn main() -> Result<()> {
                     auth().launch_account(query.as_deref()).await?
                 }
             };
-            launch(&dl, &data, inst, &who, dry_run).await?;
+            launch(&dl, &data, inst, &config.game, &who, dry_run).await?;
         }
     }
     Ok(())
@@ -448,8 +448,17 @@ async fn pick_loader(dl: &Downloader, spec: &str, minecraft: &str) -> Result<Loa
     })
 }
 
-async fn launch(dl: &Downloader, data: &DataDir, mut inst: Instance, account: &LaunchAccount, dry_run: bool) -> Result<()> {
-    let features = instance_features(&inst);
+async fn launch(
+    dl: &Downloader,
+    data: &DataDir,
+    mut inst: Instance,
+    defaults: &GameDefaults,
+    account: &LaunchAccount,
+    dry_run: bool,
+) -> Result<()> {
+    // What the launch uses; `inst` itself stays as saved (playtime is recorded on it).
+    let run = inst.resolved(defaults);
+    let features = instance_features(&run);
     let events = Events::new(|ev| match ev {
         TaskEvent::Stage(s) => eprintln!("==> {s}"),
         TaskEvent::Warning(w) => eprintln!("\nwarning: {w}"),
@@ -469,19 +478,19 @@ async fn launch(dl: &Downloader, data: &DataDir, mut inst: Instance, account: &L
         }
     });
 
-    let version_id = natsu_loaders::launch_version(dl, data, &inst, &events).await?;
+    let version_id = natsu_loaders::launch_version(dl, data, &run, &events).await?;
     let prepared = prepare_version(
         dl,
         data,
         &version_id,
         &features,
-        inst.config.java.path.clone(),
+        run.config.java.path.clone(),
         &events,
     )
     .await?;
-    stage_instance(data, &inst, &prepared)?;
+    stage_instance(data, &run, &prepared)?;
 
-    let cmd = build_command(data, &inst, &prepared, account)?;
+    let cmd = build_command(data, &run, &prepared, account)?;
     for w in &cmd.warnings {
         eprintln!("warning: {w}");
     }

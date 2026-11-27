@@ -51,6 +51,7 @@ export interface InstanceConfig {
   env: Record<string, string>;
   /** PCI address of the GPU to render on; the default GPU when unset. */
   gpu?: string | null;
+  overrides?: Overrides | null;
 }
 
 export interface Gpu {
@@ -68,11 +69,36 @@ export interface SystemInfo {
   gpus: Gpu[];
 }
 
+/** Setting groups an instance sets itself instead of following the globals. */
+export interface Overrides {
+  java: boolean;
+  memory: boolean;
+  launch: boolean;
+  window: boolean;
+}
+
+/** Global launch settings (Settings → Minecraft). */
+export interface GameDefaults {
+  java: JavaSettings;
+  wrapper?: string | null;
+  gpu?: string | null;
+  env: Record<string, string>;
+  resolution?: Resolution | null;
+}
+
+/** The in-game options.txt template for new instances. */
+export interface GameOptions {
+  exists: boolean;
+  values: Record<string, string>;
+}
+
 export interface Instance {
   id: string;
   dir: string;
   game_dir: string;
   config: InstanceConfig;
+  /** Effective overrides (inferred for instances saved before they existed). */
+  overrides: Overrides;
   icon_path: string | null;
   icon_version: number;
   state: RunState;

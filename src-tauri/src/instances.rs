@@ -7,7 +7,7 @@ use std::{
 
 use natsu_core::{
     install::resolve_version_id,
-    instance::{Instance, InstanceConfig, Loader},
+    instance::{Instance, InstanceConfig, Loader, Overrides},
 };
 use serde::Serialize;
 use tauri::State;
@@ -23,6 +23,9 @@ pub struct InstanceDto {
     dir: String,
     game_dir: String,
     config: InstanceConfig,
+    /// Setting groups this instance sets itself (the rest follow the
+    /// global defaults); inferred for instances saved before overrides existed.
+    overrides: Overrides,
     icon_path: Option<String>,
     /// Changes whenever the icon file does (cache-buster).
     icon_version: u64,
@@ -37,6 +40,7 @@ pub fn dto(state: &AppState, inst: &Instance) -> InstanceDto {
         game_dir: inst.game_dir().to_string_lossy().into_owned(),
         icon_version: icon.as_deref().map(mtime_ms).unwrap_or(0),
         icon_path: icon.map(|p| p.to_string_lossy().into_owned()),
+        overrides: inst.config.overrides(),
         config: inst.config.clone(),
         state: state.run_state(&inst.id),
     }

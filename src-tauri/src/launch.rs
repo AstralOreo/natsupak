@@ -149,6 +149,9 @@ async fn prepare(app: AppHandle, inst: Instance, task: u64, title: String) -> Cm
     let data = state.data()?;
     let dl = state.dl();
     let id = inst.id.clone();
+    // Global defaults for every group the instance does not override. Never
+    // saved: playtime is recorded on a freshly loaded instance.
+    let inst = inst.resolved(&state.config().game);
 
     let account = match state.config().dev_offline_account {
         Some(name) => {

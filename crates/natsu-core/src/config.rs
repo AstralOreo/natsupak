@@ -1,10 +1,14 @@
 //! Launcher config at `~/.config/natsupak/config.toml`.
 
-use std::{fs, path::PathBuf};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, error::IoContext};
+use crate::{
+    Error, Result,
+    error::IoContext,
+    instance::{JavaSettings, Resolution},
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
@@ -20,10 +24,37 @@ pub struct Config {
     /// this name instead of a Microsoft account (spec §8).
     #[serde(default)]
     pub dev_offline_account: Option<String>,
+    /// CurseForge API key (from console.curseforge.com). Secret: lives only
+    /// in this file, never in the repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curseforge_api_key: Option<String>,
     /// UI colors: the Natsupak palette (default; light/dark follows the
     /// desktop), the desktop's GTK colors, or the palette forced dark/light.
     #[serde(default)]
     pub theme: ThemeMode,
+    /// Launch settings every instance uses unless it overrides that group.
+    #[serde(default)]
+    pub game: GameDefaults,
+}
+
+/// Global launch settings. Instances follow them per group (Java, memory,
+/// launch, window) unless they override that group (`instance::Overrides`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GameDefaults {
+    /// Java executable and extra JVM arguments (group "java"); memory
+    /// (group "memory").
+    #[serde(default)]
+    pub java: JavaSettings,
+    /// Group "launch": wrapper command, GPU and environment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapper: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Group "window": the game window size; Minecraft's default when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<Resolution>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +78,9 @@ impl Default for Config {
             azure_client_id: None,
             download_concurrency: default_concurrency(),
             dev_offline_account: None,
+            curseforge_api_key: None,
             theme: ThemeMode::default(),
+            game: GameDefaults::default(),
         }
     }
 }
@@ -96,5 +129,25 @@ impl Config {
             message: e.to_string(),
         })?;
         fs::write(&path, text).at(&path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_defaults_round_trip() {
+        let mut c = Config::default();
+        c.game.java.extra_args = vec!["-XX:+UseZGC".into()];
+        c.game.wrapper = Some("gamemoderun".into());
+        c.game.env.insert("A".into(), "1".into());
+        c.game.resolution = Some(Resolution { width: 1600, height: 900 });
+        let text = toml::to_string_pretty(&c).unwrap();
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.game, c.game);
+        // Files from before the section existed still load.
+        let old: Config = toml::from_str("theme = \"dark\"\n").unwrap();
+        assert_eq!(old.game, GameDefaults::default());
     }
 }

@@ -13,6 +13,7 @@ pub mod libraries;
 pub mod logs;
 pub mod manifest;
 pub mod natives;
+pub mod options;
 pub mod paths;
 pub mod system;
 pub mod version;

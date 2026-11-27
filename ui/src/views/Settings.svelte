@@ -6,7 +6,11 @@
   import { api, message } from "../lib/api";
   import { app } from "../lib/store.svelte";
   import { theme } from "../lib/theme.svelte";
-  import type { ThemeMode } from "../lib/types";
+  import type { GameDefaults, GameOptions, ThemeMode } from "../lib/types";
+  import GameSettings from "../components/GameSettings.svelte";
+  import GameOptionsEditor from "../components/GameOptionsEditor.svelte";
+  import { fromForm, toForm, type GameForm } from "../lib/gamesettings";
+  import { changes, toUi } from "../lib/gameoptions";
 
   // User override files (gtk-N.0/gtk.css) by short name; the rest are the
   // theme's own file and @imports.
@@ -52,6 +56,34 @@
   let form = $state(initial());
   let baseline = $state(JSON.stringify(initial()));
   let dirty = $derived(JSON.stringify(form) !== baseline);
+
+  // Minecraft defaults (launch settings) and the in-game options template.
+  let game = $state<GameForm | null>(null);
+  let gameBase = $state("");
+  function loadGame(d: GameDefaults) {
+    game = toForm(d);
+    gameBase = JSON.stringify(game);
+  }
+  let gameOptions = $state<GameOptions | null>(null);
+  let optForm = $state<Record<string, string>>({});
+  let optBase = $state<Record<string, string>>({});
+  function loadOptions(o: GameOptions) {
+    gameOptions = o;
+    optBase = toUi(o.values);
+    optForm = { ...optBase };
+  }
+  api.getGameDefaults().then(loadGame).catch((e) => app.error(message(e)));
+  api.getGameOptions().then(loadOptions).catch(() => {});
+  let gameDirty = $derived(!!game && JSON.stringify(game) !== gameBase);
+  let optDirty = $derived(Object.keys(changes(optForm, optBase)).length > 0);
+  let anyDirty = $derived(dirty || gameDirty || optDirty);
+
+  function revert() {
+    form = initial();
+    if (gameBase) game = JSON.parse(gameBase);
+    optForm = { ...optBase };
+    error = null;
+  }
   let saving = $state(false);
   let error = $state<string | null>(null);
 
@@ -60,13 +92,17 @@
     saving = true;
     error = null;
     try {
-      app.config = await api.saveSettings({
-        azureClientId: form.clientId || null,
-        downloadConcurrency: form.concurrency,
-        devOfflineAccount: form.devEnabled ? form.devName || "Dev" : null,
-      });
-      form = initial();
-      baseline = JSON.stringify(form);
+      if (dirty) {
+        app.config = await api.saveSettings({
+          azureClientId: form.clientId || null,
+          downloadConcurrency: form.concurrency,
+          devOfflineAccount: form.devEnabled ? form.devName || "Dev" : null,
+        });
+        form = initial();
+        baseline = JSON.stringify(form);
+      }
+      if (gameDirty && game) loadGame(await api.setGameDefaults(fromForm(game)));
+      if (optDirty) loadOptions(await api.setGameOptions(changes(optForm, optBase)));
       app.info("Settings saved");
     } catch (err) {
       error = message(err);
@@ -143,6 +179,22 @@
       {/if}
     </div>
   </section>
+
+  <section>
+    <div class="about">
+      <h2>Minecraft</h2>
+      <p class="help">Defaults for all instances.</p>
+    </div>
+    <div class="fields">
+      <p class="help">
+        Every instance uses the Java, launch and window settings below unless it overrides a group in its own Settings
+        tab. Changes apply from the next launch.
+      </p>
+    </div>
+  </section>
+
+  {#if game}<GameSettings bind:form={game} />{/if}
+  <GameOptionsEditor bind:form={optForm} options={gameOptions} onreplace={loadOptions} />
 
   <section>
     <div class="about">
@@ -234,11 +286,11 @@
     </div>
   </section>
 
-  {#if dirty || error}
+  {#if anyDirty || error}
     <div class="savebar">
       {#if error}<p class="err">{error}</p>{:else}<p class="dim">You have unsaved changes.</p>{/if}
-      <button type="button" class="btn ghost" onclick={() => (form = initial())} disabled={!dirty}>Revert</button>
-      <button type="submit" class="btn primary" disabled={saving || !dirty}>{saving ? "Saving…" : "Save changes"}</button>
+      <button type="button" class="btn ghost" onclick={revert} disabled={!anyDirty}>Revert</button>
+      <button type="submit" class="btn primary" disabled={saving || !anyDirty}>{saving ? "Saving…" : "Save changes"}</button>
     </div>
   {/if}
 </form>

@@ -1,6 +1,7 @@
 //! Natsupak desktop app: thin Tauri commands over natsu-core/natsu-auth.
 
 mod accounts;
+mod game;
 mod icons;
 mod instances;
 mod launch;
@@ -49,6 +50,12 @@ fn main() {
             settings::set_data_dir,
             settings::save_settings,
             settings::list_versions,
+            game::get_game_defaults,
+            game::set_game_defaults,
+            game::get_game_options,
+            game::set_game_options,
+            game::capture_game_options,
+            game::clear_game_options,
             settings::open_path,
             settings::open_url,
             instances::list_instances,

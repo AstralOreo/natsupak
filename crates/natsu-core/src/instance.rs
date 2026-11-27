@@ -8,7 +8,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, error::IoContext, paths::DataDir};
+use crate::{Error, Result, config::GameDefaults, error::IoContext, paths::DataDir};
 
 const INSTANCE_FILE: &str = "instance.toml";
 
@@ -49,6 +49,46 @@ pub struct InstanceConfig {
     /// default GPU when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu: Option<String>,
+    /// Which setting groups this instance sets itself instead of following
+    /// the global defaults. Missing in files from before global defaults
+    /// existed; see [`InstanceConfig::overrides`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<Overrides>,
+}
+
+/// Setting groups an instance can take over from the global defaults.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Overrides {
+    /// Java executable and extra JVM arguments.
+    #[serde(default)]
+    pub java: bool,
+    /// Minimum and maximum memory.
+    #[serde(default)]
+    pub memory: bool,
+    /// Wrapper command, GPU and environment variables.
+    #[serde(default)]
+    pub launch: bool,
+    /// Window size.
+    #[serde(default)]
+    pub window: bool,
+}
+
+impl InstanceConfig {
+    /// The groups this instance overrides. Older files have no flags: a group
+    /// counts as overridden when it differs from the old built-in defaults,
+    /// so customized instances keep their settings and the rest follow the
+    /// global ones.
+    pub fn overrides(&self) -> Overrides {
+        self.overrides.unwrap_or_else(|| {
+            let j = &self.java;
+            Overrides {
+                java: j.path.is_some() || !j.extra_args.is_empty(),
+                memory: j.min_memory_mb.is_some() || j.max_memory_mb != default_max_memory(),
+                launch: self.wrapper.is_some() || self.gpu.is_some() || !self.env.is_empty(),
+                window: self.resolution.is_some(),
+            }
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -118,7 +158,7 @@ impl Loader {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JavaSettings {
     /// Overrides the Mojang runtime picked from the version's `javaVersion`.
     #[serde(default)]
@@ -186,9 +226,11 @@ impl Instance {
                 resolution: None,
                 env: BTreeMap::new(),
                 gpu: None,
+                overrides: Some(Overrides::default()),
             },
         };
         fs::create_dir_all(instance.game_dir()).at(&instance.game_dir())?;
+        crate::options::apply_template(data, &instance.game_dir())?;
         instance.save()?;
         Ok(instance)
     }
@@ -242,6 +284,35 @@ impl Instance {
         fs::rename(&tmp, &path).at(&path)
     }
 
+    /// A copy with the global defaults filled into every group this instance
+    /// does not override: what a launch actually uses. Not meant to be saved.
+    pub fn resolved(&self, defaults: &GameDefaults) -> Instance {
+        let o = self.config.overrides();
+        let mut c = self.config.clone();
+        if !o.java {
+            c.java.path = defaults.java.path.clone();
+            c.java.extra_args = defaults.java.extra_args.clone();
+        }
+        if !o.memory {
+            c.java.min_memory_mb = defaults.java.min_memory_mb;
+            c.java.max_memory_mb = defaults.java.max_memory_mb;
+        }
+        if !o.launch {
+            c.wrapper = defaults.wrapper.clone();
+            c.gpu = defaults.gpu.clone();
+            c.env = defaults.env.clone();
+        }
+        if !o.window {
+            c.resolution = defaults.resolution;
+        }
+        c.overrides = Some(o);
+        Instance {
+            id: self.id.clone(),
+            dir: self.dir.clone(),
+            config: c,
+        }
+    }
+
     /// The `.minecraft` equivalent: saves, mods, options, logs.
     pub fn game_dir(&self) -> PathBuf {
         self.dir.join("minecraft")
@@ -275,6 +346,58 @@ pub fn slugify(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn legacy(extra: &str) -> InstanceConfig {
+        toml::from_str(&format!("name = \"A\"\nminecraft_version = \"1.21.1\"\n{extra}")).unwrap()
+    }
+
+    #[test]
+    fn infers_overrides_for_old_files() {
+        assert_eq!(legacy("[java]\nmax_memory_mb = 4096\nextra_args = []\n").overrides(), Overrides::default());
+        let o = legacy("wrapper = \"gamemoderun\"\n[java]\nmax_memory_mb = 8192\n").overrides();
+        assert!(o.memory && o.launch && !o.java && !o.window);
+    }
+
+    #[test]
+    fn resolves_against_global_defaults() {
+        let d = GameDefaults {
+            java: JavaSettings {
+                path: None,
+                min_memory_mb: Some(1024),
+                max_memory_mb: 6144,
+                extra_args: vec!["-XX:+UseZGC".into()],
+            },
+            wrapper: Some("mangohud".into()),
+            gpu: None,
+            env: BTreeMap::from([("A".into(), "1".into())]),
+            resolution: Some(Resolution { width: 1600, height: 900 }),
+        };
+        let mut cfg = legacy("[java]\nmax_memory_mb = 8192\n");
+        cfg.env.insert("B".into(), "2".into());
+        cfg.overrides = Some(Overrides { memory: true, ..Default::default() });
+        let inst = Instance { id: "a".into(), dir: "/i".into(), config: cfg };
+        let r = inst.resolved(&d).config;
+        assert_eq!(r.java.max_memory_mb, 8192, "memory is overridden");
+        assert_eq!(r.java.min_memory_mb, None);
+        assert_eq!(r.java.extra_args, ["-XX:+UseZGC"], "JVM args follow the global ones");
+        assert_eq!(r.wrapper.as_deref(), Some("mangohud"));
+        assert_eq!(r.env, d.env, "launch group is replaced as a whole");
+        assert_eq!(r.resolution, d.resolution);
+    }
+
+    #[test]
+    fn saves_and_reloads_new_fields() {
+        let mut cfg = legacy("");
+        cfg.gpu = Some("0000:01:00.0".into());
+        cfg.env.insert("A".into(), "1".into());
+        cfg.resolution = Some(Resolution { width: 800, height: 600 });
+        cfg.overrides = Some(Overrides { launch: true, window: true, ..Default::default() });
+        let text = toml::to_string_pretty(&cfg).unwrap();
+        let back: InstanceConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.gpu, cfg.gpu);
+        assert_eq!(back.overrides, cfg.overrides);
+        assert_eq!(back.env, cfg.env);
+    }
 
     #[test]
     fn slugs() {

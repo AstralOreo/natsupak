@@ -19,7 +19,7 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
 - `src-tauri/`: Tauri IPC commands. `modrinth.rs::run_task` is the shared runner for cancellable download tasks (emits `task:progress`/`task:done`), and `modpacks.rs` holds the pack commands. `ui/`: the Svelte frontend.
 
 ## Commands
-- Tests: `cargo test --workspace` (2026-11-27: 54 passed, 1 ignored). Clippy is clean. Lint: `cargo clippy --workspace --all-targets`.
+- Tests: `cargo test --workspace` (2026-11-27: 59 passed, 1 ignored). Clippy is clean. Lint: `cargo clippy --workspace --all-targets`.
 - CLI against a throwaway data folder: `NATSU_DATA_DIR=<dir> target/debug/natsu …`.
 - CLI: `cargo run -p natsu-cli -- <cmd>` (see README).
 - Desktop: `cd ui && npm install && npm run tauri dev`. Release build: `npm run tauri build` → `target/release/natsupak`.
@@ -41,6 +41,13 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
   - `ThemeMode::Natsupak` is the default (brand palette; light/dark follows the desktop). `System` = live GTK colors. `Dark`/`Light` = the brand palette forced.
   - Dark accent is pink `#f6c6b8` on brown ink; light accent is brown `#3b2420` on cream. Red is reserved for danger and the wordmark.
   - The user's own config was switched from `system` to `natsupak` (backup in the session scratchpad).
+- Global Minecraft settings (user decision, 2026-11-27: launch defaults **and** in-game options, live inheritance):
+  - `Config.game: GameDefaults` (`[game]` in config.toml): Java path + JVM args, memory, wrapper/GPU/env, window size.
+  - `InstanceConfig.overrides` holds per-group flags (java, memory, launch, window). An overridden group replaces the global group as a whole. Files without flags infer them: a group counts as overridden if it differs from the old built-in defaults.
+  - `Instance::resolved(&defaults)` gives the effective settings for a launch. It is never saved; playtime is recorded on a freshly loaded instance.
+  - In-game options: `<data>/options.txt` template (`natsu_core::options`), copied into new instances by `Instance::create`. Modpack overrides still win because they are extracted afterwards. Settings edits curated keys (`ui/src/lib/gameoptions.ts`) or copies all options from an instance.
+  - UI: `GameSettings.svelte` is shared by Settings → Minecraft and the instance Settings tab (override switches + summaries of the global values); `GameOptionsEditor.svelte`.
+- CurseForge: the user supplied an API key, stored **only** in `~/.config/natsupak/config.toml` as `curseforge_api_key` (file mode 600). Never put it in the repo or notes. Files whose authors disabled third-party distribution are not fetched by building CDN URLs; plan to fall back to manual browser download (the Prism approach).
 - Launch options: `natsu_core::system` lists GPUs (sysfs + `pci.ids`) and finds programs on PATH. `InstanceConfig.gpu` is a PCI slot, turned into env vars at launch (instance `env` overrides them). `build_command` refuses to start when the first wrapper word or a known wrapper (`KNOWN_WRAPPERS`) is missing, and reports an absent GPU as `GameCommand.warnings`.
 - Copying: `CopyButton.svelte` is the way to make text copyable (toasts, download errors, sign-in errors, settings paths). Text selection stays limited to mod names and logs.
 - Native feel (user requirement, 2026-11-27): no browser behaviour.

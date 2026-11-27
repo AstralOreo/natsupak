@@ -1,22 +1,21 @@
 <script lang="ts">
-  import { open } from "@tauri-apps/plugin-dialog";
   import IconPicker from "../components/IconPicker.svelte";
   import LoaderPicker from "../components/LoaderPicker.svelte";
   import { deleteInstance } from "../lib/actions";
   import { api, message } from "../lib/api";
   import { app } from "../lib/store.svelte";
-  import type { Gpu, Instance, InstanceConfig, SystemInfo, VersionList } from "../lib/types";
+  import type { Instance, InstanceConfig, VersionList } from "../lib/types";
+  import GameSettings from "../components/GameSettings.svelte";
+  import { fromForm, toForm, type GameForm } from "../lib/gamesettings";
 
   let { inst }: { inst: Instance } = $props();
 
-  // Editable copy; text areas are parsed back on save.
+  // Editable copy. Launch settings live in `game` (see GameSettings); groups
+  // the instance does not override keep their stored values untouched.
   const initial = () => ({
     config: $state.snapshot(inst.config) as InstanceConfig,
-    jvmArgs: inst.config.java.extra_args.join("\n"),
-    env: Object.entries(inst.config.env)
-      .map(([k, v]) => `${k}=${v}`)
-      .join("\n"),
-    customRes: inst.config.resolution !== null,
+    game: toForm(inst.config),
+    overrides: { ...inst.overrides },
   });
   let form = $state(initial());
   let baseline = $state(JSON.stringify(initial()));
@@ -34,28 +33,9 @@
     return list.includes(current) ? list : [current, ...list];
   });
 
-  const wrappers = [
-    { cmd: "gamemoderun", label: "GameMode", help: "Feral GameMode CPU/GPU tuning", pkg: "gamemode" },
-    { cmd: "mangohud", label: "MangoHud", help: "FPS and frame-time overlay", pkg: "mangohud" },
-    { cmd: "prime-run", label: "prime-run", help: "Run on the discrete NVIDIA GPU", pkg: "nvidia-prime" },
-  ];
-  // Installed wrappers and GPUs; until known, nothing is marked missing.
-  let system = $state<SystemInfo | null>(null);
-  api.systemInfo().then((s) => (system = s)).catch(() => {});
-  const installed = (cmd: string) => system?.wrappers[cmd] ?? true;
-  let missingWrappers = $derived(wrappers.filter((w) => wrapperWords.includes(w.cmd) && !installed(w.cmd)));
-  const gpuLabel = (g: Gpu) => `${g.name ?? g.vendor}${g.default ? " (default)" : ""}`;
-  let gpuMissing = $derived(!!form.config.gpu && !!system && !system.gpus.some((g) => g.slot === form.config.gpu));
-  let wrapperWords = $derived((form.config.wrapper ?? "").split(/\s+/).filter(Boolean));
-  function toggleWrapper(cmd: string) {
-    const words = wrapperWords.includes(cmd) ? wrapperWords.filter((w) => w !== cmd) : [...wrapperWords, cmd];
-    form.config.wrapper = words.join(" ") || null;
-  }
-
-  async function pickJava() {
-    const p = await open({ title: "Choose a java executable", defaultPath: form.config.java.path ?? undefined });
-    if (typeof p === "string") form.config.java.path = p;
-  }
+  // Global defaults, shown for groups the instance follows.
+  let globals = $state<GameForm | null>(null);
+  api.getGameDefaults().then((d) => (globals = toForm(d))).catch(() => {});
 
   async function setIcon(icon: string | null) {
     try {
@@ -65,37 +45,20 @@
     }
   }
 
-  function parseEnv(text: string): Record<string, string> {
-    const env: Record<string, string> = {};
-    for (const [n, raw] of text.split("\n").entries()) {
-      const line = raw.trim();
-      if (!line || line.startsWith("#")) continue;
-      const eq = line.indexOf("=");
-      if (eq <= 0) throw new Error(`Environment line ${n + 1} needs the form NAME=value`);
-      env[line.slice(0, eq).trim()] = line.slice(eq + 1);
-    }
-    return env;
-  }
-
   async function save(e: SubmitEvent) {
     e.preventDefault();
     error = null;
     saving = true;
     try {
-      const c = form.config;
+      const g = fromForm(form.game);
       const config: InstanceConfig = {
-        ...c,
-        java: {
-          ...c.java,
-          path: c.java.path?.trim() || null,
-          min_memory_mb: c.java.min_memory_mb || null,
-          extra_args: form.jvmArgs
-            .split("\n")
-            .map((s) => s.trim())
-            .filter(Boolean),
-        },
-        env: parseEnv(form.env),
-        resolution: form.customRes ? (c.resolution ?? { width: 1280, height: 720 }) : null,
+        ...form.config,
+        java: g.java,
+        wrapper: g.wrapper,
+        gpu: g.gpu,
+        env: g.env,
+        resolution: g.resolution,
+        overrides: form.overrides,
       };
       const saved = await api.updateInstance(inst.id, config);
       app.put(saved);
@@ -114,9 +77,6 @@
     error = null;
   }
 
-  $effect(() => {
-    if (form.customRes && !form.config.resolution) form.config.resolution = { width: 1280, height: 720 };
-  });
 </script>
 
 <form class="settings" onsubmit={save}>
@@ -170,147 +130,7 @@
     </div>
   </section>
 
-  <section>
-    <div class="about">
-      <h2>Java and memory</h2>
-      <p class="help">The right Java version downloads automatically unless you pick one.</p>
-    </div>
-    <div class="fields">
-      <div class="field">
-        <label for="mem">Maximum memory</label>
-        <div class="row">
-          <input
-            id="mem"
-            type="range"
-            min="1024"
-            max="16384"
-            step="512"
-            bind:value={form.config.java.max_memory_mb}
-            class="range"
-          />
-          <input
-            type="number"
-            min="512"
-            step="256"
-            bind:value={form.config.java.max_memory_mb}
-            class="mb num"
-            aria-label="Maximum memory in MB"
-          />
-          <span class="dim">MB</span>
-        </div>
-      </div>
-      <label class="field">
-        <span>Minimum memory</span>
-        <div class="row">
-          <input
-            type="number"
-            min="0"
-            step="256"
-            value={form.config.java.min_memory_mb ?? ""}
-            oninput={(e) => (form.config.java.min_memory_mb = e.currentTarget.valueAsNumber || null)}
-            placeholder="Java default"
-            class="mb num"
-          />
-          <span class="dim">MB</span>
-        </div>
-      </label>
-      <div class="field">
-        <label for="java">Java executable</label>
-        <div class="row">
-          <input
-            id="java"
-            value={form.config.java.path ?? ""}
-            oninput={(e) => (form.config.java.path = e.currentTarget.value || null)}
-            placeholder="Automatic"
-            spellcheck="false"
-            class="grow"
-          />
-          <button type="button" class="btn" onclick={pickJava}>Browse…</button>
-        </div>
-      </div>
-      <label class="field">
-        <span>Extra JVM arguments</span>
-        <textarea rows="3" bind:value={form.jvmArgs} placeholder="One per line, e.g. -XX:+UseZGC" spellcheck="false"></textarea>
-      </label>
-    </div>
-  </section>
-
-  <section>
-    <div class="about">
-      <h2>Launch</h2>
-      <p class="help">Wrapper commands run before Java, in the order listed.</p>
-    </div>
-    <div class="fields">
-      <div class="field">
-        <span class="label">Wrappers</span>
-        <div class="row wrap">
-          {#each wrappers as w (w.cmd)}
-            {@const on = wrapperWords.includes(w.cmd)}
-            <button
-              type="button"
-              class="btn toggle"
-              class:on
-              class:missing={!installed(w.cmd)}
-              aria-pressed={on}
-              disabled={!installed(w.cmd) && !on}
-              title={installed(w.cmd) ? w.help : `${w.help}. Not installed (package: ${w.pkg}).`}
-              onclick={() => toggleWrapper(w.cmd)}>{w.label}</button
-            >
-          {/each}
-        </div>
-        {#if missingWrappers.length > 0}
-          <p class="warn">
-            {missingWrappers.map((w) => w.label).join(" and ")}
-            {missingWrappers.length === 1 ? "is" : "are"} not installed, so the game will not start. Install
-            {missingWrappers.map((w) => w.pkg).join(", ")} or turn {missingWrappers.length === 1 ? "it" : "them"} off.
-          </p>
-        {:else if system && wrappers.some((w) => !installed(w.cmd))}
-          <p class="help">Greyed-out wrappers are not installed on this system.</p>
-        {/if}
-        <input
-          value={form.config.wrapper ?? ""}
-          oninput={(e) => (form.config.wrapper = e.currentTarget.value || null)}
-          placeholder="No wrapper"
-          spellcheck="false"
-          aria-label="Wrapper command"
-        />
-      </div>
-      {#if system && (system.gpus.length > 1 || form.config.gpu)}
-        <label class="field">
-          <span>Graphics card</span>
-          <select
-            value={form.config.gpu ?? ""}
-            onchange={(e) => (form.config.gpu = e.currentTarget.value || null)}
-          >
-            <option value="">Default{system.gpus[0] ? ` (${system.gpus[0].name ?? system.gpus[0].vendor})` : ""}</option>
-            {#each system.gpus.filter((g) => !g.default) as g (g.slot)}
-              <option value={g.slot}>{gpuLabel(g)}</option>
-            {/each}
-            {#if gpuMissing}<option value={form.config.gpu}>Not present ({form.config.gpu})</option>{/if}
-          </select>
-          {#if gpuMissing}
-            <p class="warn">That graphics card is not connected; the default one is used until it is.</p>
-          {:else}
-            <p class="help">Render on another GPU, e.g. the discrete card in a hybrid laptop.</p>
-          {/if}
-        </label>
-      {/if}
-      <label class="field">
-        <span>Environment variables</span>
-        <textarea rows="3" bind:value={form.env} placeholder="NAME=value, one per line" spellcheck="false"></textarea>
-      </label>
-      <div class="field">
-        <label class="check"><input type="checkbox" bind:checked={form.customRes} /> Custom window size</label>
-        {#if form.customRes && form.config.resolution}
-          <div class="row">
-            <input type="number" min="320" bind:value={form.config.resolution.width} class="mb num" aria-label="Width" />
-            <span class="dim">×</span>
-            <input type="number" min="240" bind:value={form.config.resolution.height} class="mb num" aria-label="Height" />
-          </div>
-        {/if}
-      </div>
-    </div>
-  </section>
+  <GameSettings bind:form={form.game} bind:overrides={form.overrides} {globals} />
 
   <section>
     <div class="about">
@@ -376,8 +196,7 @@
   }
 
   .field > span,
-  .field > label:first-child,
-  .label {
+  .field > label:first-child {
     color: var(--text-dim);
     font-weight: 500;
   }
@@ -386,27 +205,6 @@
     display: flex;
     align-items: center;
     gap: var(--s2);
-  }
-
-  .row.wrap {
-    flex-wrap: wrap;
-  }
-
-
-  .grow {
-    flex: 1;
-  }
-
-  .range {
-    flex: 1;
-    accent-color: var(--accent);
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  .mb {
-    width: 90px;
   }
 
   .check {
@@ -422,26 +220,6 @@
     color: var(--text-dim);
     font-size: 12px;
     max-width: 60ch;
-  }
-
-  .toggle.on {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--text);
-  }
-
-  .toggle.missing {
-    border-style: dashed;
-  }
-
-  .toggle.on.missing {
-    background: var(--danger-soft);
-    border-color: var(--danger);
-  }
-
-  .warn {
-    color: var(--danger);
-    font-size: 12px;
   }
 
   .savebar {
