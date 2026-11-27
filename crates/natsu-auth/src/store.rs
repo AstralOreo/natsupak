@@ -145,15 +145,9 @@ pub trait SecretStore: Send + Sync {
 pub struct KeyringStore;
 
 pub const KEYRING_APP: &str = "natsupak";
-/// Entries saved before the rename from NatsuLauncher; moved on first read.
-const LEGACY_KEYRING_APP: &str = "natsu-launcher";
 
 fn attrs(uuid: &str) -> HashMap<&str, &str> {
-    app_attrs(KEYRING_APP, uuid)
-}
-
-fn app_attrs<'a>(app: &'a str, uuid: &'a str) -> HashMap<&'a str, &'a str> {
-    HashMap::from([("application", app), ("account", uuid)])
+    HashMap::from([("application", KEYRING_APP), ("account", uuid)])
 }
 
 fn ks(e: secret_service::Error) -> Error {
@@ -163,12 +157,7 @@ fn ks(e: secret_service::Error) -> Error {
 impl SecretStore for KeyringStore {
     async fn load(&self, uuid: &str) -> Result<Option<AccountSecrets>> {
         let ss = SecretService::connect(EncryptionType::Dh).await.map_err(ks)?;
-        let mut found = ss.search_items(attrs(uuid)).await.map_err(ks)?;
-        let mut legacy = false;
-        if found.unlocked.is_empty() && found.locked.is_empty() {
-            found = ss.search_items(app_attrs(LEGACY_KEYRING_APP, uuid)).await.map_err(ks)?;
-            legacy = true;
-        }
+        let found = ss.search_items(attrs(uuid)).await.map_err(ks)?;
         let item = match (found.unlocked.first(), found.locked.first()) {
             (Some(item), _) => item,
             (None, Some(item)) => {
@@ -178,16 +167,6 @@ impl SecretStore for KeyringStore {
             (None, None) => return Ok(None),
         };
         let bytes = item.get_secret().await.map_err(ks)?;
-        if legacy {
-            // Re-file under the new name; the old entry goes once that worked.
-            let label = item.get_label().await.unwrap_or_default();
-            let username = label.rsplit(": ").next().unwrap_or(uuid).to_owned();
-            if let Ok(secrets) = serde_json::from_slice::<AccountSecrets>(&bytes)
-                && self.save(uuid, &username, &secrets).await.is_ok()
-            {
-                let _ = item.delete().await;
-            }
-        }
         serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(|e| Error::Keyring(format!("stored secret is unreadable: {e}")))
@@ -216,10 +195,7 @@ impl SecretStore for KeyringStore {
 
     async fn delete(&self, uuid: &str) -> Result<()> {
         let ss = SecretService::connect(EncryptionType::Dh).await.map_err(ks)?;
-        let mut found = ss.search_items(attrs(uuid)).await.map_err(ks)?;
-        let old = ss.search_items(app_attrs(LEGACY_KEYRING_APP, uuid)).await.map_err(ks)?;
-        found.unlocked.extend(old.unlocked);
-        found.locked.extend(old.locked);
+        let found = ss.search_items(attrs(uuid)).await.map_err(ks)?;
         for item in found.unlocked.iter().chain(found.locked.iter()) {
             item.delete().await.map_err(ks)?;
         }

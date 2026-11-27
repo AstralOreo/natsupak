@@ -52,9 +52,8 @@ fn default_concurrency() -> usize {
     16
 }
 
-/// Config folder name (the app was called NatsuLauncher before).
+/// Config folder name.
 const APP_DIR: &str = "natsupak";
-const LEGACY_APP_DIR: &str = "natsu-launcher";
 
 fn config_base() -> Result<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
@@ -62,15 +61,6 @@ fn config_base() -> Result<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .ok_or_else(|| Error::Invalid("neither XDG_CONFIG_HOME nor HOME is set".into()))
-}
-
-/// Moves `~/.config/natsu-launcher` to `~/.config/natsupak` once.
-fn migrate_legacy_dir() {
-    let Ok(base) = config_base() else { return };
-    let (old, new) = (base.join(LEGACY_APP_DIR), base.join(APP_DIR));
-    if old.is_dir() && !new.exists() {
-        let _ = fs::rename(&old, &new);
-    }
 }
 
 impl Config {
@@ -81,7 +71,6 @@ impl Config {
 
     /// Loads the config, or the defaults if the file does not exist yet.
     pub fn load() -> Result<Self> {
-        migrate_legacy_dir();
         let path = Self::path()?;
         match fs::read_to_string(&path) {
             Ok(text) => toml::from_str(&text).map_err(|e| Error::Toml {
