@@ -81,6 +81,7 @@ fn main() {
             modrinth::content_remove,
             modrinth::content_set_pinned,
             modpacks::pack_import,
+            modpacks::pack_install,
             modpacks::pack_export_candidates,
             modpacks::pack_export,
             launch::launch_instance,

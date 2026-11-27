@@ -250,9 +250,8 @@
         </label>
         <span class="faint num count">{compact(browse.total)} results</span>
       </div>
-
       {#if browse.type === "modpack"}
-        <p class="notice">Modpacks can be browsed here; importing them as instances comes with the modpack milestone.</p>
+        <p class="notice">Installing a modpack creates a new instance. Open one to pick a version.</p>
       {:else if target && browse.type === "mod" && !target.config.loader}
         <p class="notice">
           {target.config.name} is vanilla. Pick a mod loader in its settings to install mods.

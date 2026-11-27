@@ -54,6 +54,23 @@ pub struct InstanceConfig {
     /// existed; see [`InstanceConfig::overrides`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrides: Option<Overrides>,
+    /// The modpack this instance was imported from, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<PackSource>,
+}
+
+/// Where an imported modpack came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackSource {
+    /// The pack's own name and version string.
+    pub name: String,
+    pub version: String,
+    /// Modrinth project and version ids, when it was installed from Modrinth
+    /// (not from a file).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<String>,
 }
 
 /// Setting groups an instance can take over from the global defaults.
@@ -227,6 +244,7 @@ impl Instance {
                 env: BTreeMap::new(),
                 gpu: None,
                 overrides: Some(Overrides::default()),
+                source: None,
             },
         };
         fs::create_dir_all(instance.game_dir()).at(&instance.game_dir())?;

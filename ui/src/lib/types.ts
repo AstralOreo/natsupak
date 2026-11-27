@@ -52,6 +52,8 @@ export interface InstanceConfig {
   /** PCI address of the GPU to render on; the default GPU when unset. */
   gpu?: string | null;
   overrides?: Overrides | null;
+  /** The modpack this instance was imported from. */
+  source?: { name: string; version: string; project_id?: string; version_id?: string } | null;
 }
 
 export interface Gpu {

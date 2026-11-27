@@ -143,6 +143,7 @@ pub async fn update_instance(
         group: config.group.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty()),
         wrapper: config.wrapper.filter(|w| !w.trim().is_empty()),
         icon: keep.icon,
+        source: keep.source,
         playtime_secs: keep.playtime_secs,
         last_played: keep.last_played,
         ..config

@@ -90,6 +90,7 @@ export const api = {
   contentSetPinned: (id: string, folder: string, file: string, pinned: boolean) =>
     invoke<void>("content_set_pinned", { id, folder, file, pinned }),
   packImport: (path: string, name: string | null = null) => invoke<ImportReport>("pack_import", { path, name }),
+  packInstall: (versionId: string, title: string) => invoke<ImportReport>("pack_install", { versionId, title }),
   packExportCandidates: (id: string) => invoke<ExportCandidate[]>("pack_export_candidates", { id }),
   packExport: (e: PackExport) => invoke<ExportReport>("pack_export", { ...e }),
 

@@ -6,7 +6,7 @@
 //! content cache like any other install.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::File,
     io::{Read, Write},
     path::{Component, Path, PathBuf},
@@ -14,7 +14,7 @@ use std::{
 
 use natsu_core::{
     Error, Result,
-    instance::{Instance, Loader, LoaderKind},
+    instance::{Instance, Loader, LoaderKind, PackSource},
     paths::DataDir,
 };
 use natsu_download::{DownloadItem, ProgressFn};
@@ -237,6 +237,13 @@ fn create_unique(data: &DataDir, name: &str, minecraft: &str, loader: Option<Loa
     Err(Error::Invalid(format!("Too many instances named {name}")))
 }
 
+/// The Modrinth project and version a pack file was downloaded from.
+#[derive(Debug, Clone)]
+pub struct Origin {
+    pub project_id: String,
+    pub version_id: String,
+}
+
 /// Creates a new instance from a `.mrpack`. On failure nothing is left
 /// behind.
 pub async fn import(
@@ -244,6 +251,7 @@ pub async fn import(
     data: &DataDir,
     pack: &Path,
     name: Option<&str>,
+    origin: Option<Origin>,
     progress: Option<ProgressFn>,
 ) -> Result<ImportReport> {
     let index = tokio::task::spawn_blocking({
@@ -262,7 +270,14 @@ pub async fn import(
         .filter(|n| !n.is_empty())
         .unwrap_or(index.name.trim())
         .to_owned();
-    let inst = create_unique(data, &name, &minecraft, loader.clone())?;
+    let mut inst = create_unique(data, &name, &minecraft, loader.clone())?;
+    inst.config.source = Some(PackSource {
+        name: index.name.clone(),
+        version: index.version_id.clone(),
+        project_id: origin.as_ref().map(|o| o.project_id.clone()),
+        version_id: origin.map(|o| o.version_id),
+    });
+    inst.save()?;
     match fill(mr, data, &inst, pack, &index, progress).await {
         Ok((downloaded, overrides, skipped)) => Ok(ImportReport {
             instance_id: inst.id,
@@ -278,6 +293,36 @@ pub async fn import(
             Err(e)
         }
     }
+}
+
+/// Downloads a modpack version from Modrinth and creates an instance from it.
+pub async fn install_version(
+    mr: &Modrinth,
+    data: &DataDir,
+    version_id: &str,
+    name: Option<&str>,
+    progress: Option<ProgressFn>,
+) -> Result<ImportReport> {
+    let version = mr.version(version_id).await?;
+    let file = version
+        .files
+        .iter()
+        .find(|f| f.primary && f.filename.ends_with(".mrpack"))
+        .or_else(|| version.files.iter().find(|f| f.filename.ends_with(".mrpack")))
+        .ok_or_else(|| Error::Invalid("This version has no .mrpack file".into()))?;
+    let dest = cache_path(data, &file.hashes.sha1);
+    mr.downloader()
+        .download(
+            DownloadItem::new(&file.url, &dest)
+                .sha1(Some(file.hashes.sha1.clone()))
+                .size((file.size > 0).then_some(file.size)),
+        )
+        .await?;
+    let origin = Origin {
+        project_id: version.project_id.clone(),
+        version_id: version.id.clone(),
+    };
+    import(mr, data, &dest, name, Some(origin), progress).await
 }
 
 async fn fill(
@@ -360,6 +405,16 @@ pub struct ExportReport {
     pub overrides: usize,
 }
 
+/// A file's sides as the `.mrpack` format words them. Modrinth's `unknown`
+/// (or a missing value) gives `None`.
+fn pack_env(client: Option<&str>, server: Option<&str>) -> Option<PackEnv> {
+    let known = |s: Option<&str>| s.filter(|s| matches!(*s, "required" | "optional" | "unsupported")).map(str::to_owned);
+    Some(PackEnv {
+        client: known(client)?,
+        server: known(server)?,
+    })
+}
+
 fn loader_key(kind: LoaderKind) -> &'static str {
     LOADER_KEYS.iter().find(|(_, k)| *k == kind).expect("all kinds listed").0
 }
@@ -423,6 +478,18 @@ pub async fn export(mr: &Modrinth, inst: &Instance, out: &Path, opts: &ExportOpt
     let items: Vec<_> = content::scan(mr, &target).await?.into_iter().filter(|i| i.enabled).collect();
     let hashes: Vec<String> = items.iter().filter(|i| i.project_id.is_some()).map(|i| i.sha1.clone()).collect();
     let known = mr.versions_by_hash(&hashes).await.unwrap_or_default();
+    // Which sides each project supports; left out of the index when unknown.
+    let mut project_ids: Vec<String> = known.values().map(|v| v.project_id.clone()).collect();
+    project_ids.sort();
+    project_ids.dedup();
+    let mut sides: HashMap<String, PackEnv> = HashMap::new();
+    for chunk in project_ids.chunks(100) {
+        for p in mr.projects(chunk).await.unwrap_or_default() {
+            if let Some(env) = pack_env(p.client_side.as_deref(), p.server_side.as_deref()) {
+                sides.insert(p.id, env);
+            }
+        }
+    }
 
     let game_dir = inst.game_dir();
     let mut files = Vec::new();
@@ -436,13 +503,14 @@ pub async fn export(mr: &Modrinth, inst: &Instance, out: &Path, opts: &ExportOpt
             .and_then(|f| Some((f, f.hashes.sha512.clone()?)));
         match remote {
             Some((f, sha512)) => {
+                let env = known.get(&i.sha1).and_then(|v| sides.get(&v.project_id)).cloned();
                 files.push(PackFile {
                     path: rel.clone(),
                     hashes: PackHashes {
                         sha1: i.sha1.clone(),
                         sha512,
                     },
-                    env: None,
+                    env,
                     downloads: vec![f.url.clone()],
                     file_size: f.size,
                 });
@@ -520,6 +588,14 @@ mod tests {
             downloads: vec!["https://cdn.modrinth.com/x.jar".into()],
             file_size: 1,
         }
+    }
+
+    #[test]
+    fn pack_env_needs_both_known_sides() {
+        let e = pack_env(Some("required"), Some("unsupported")).unwrap();
+        assert_eq!((e.client.as_str(), e.server.as_str()), ("required", "unsupported"));
+        assert!(pack_env(Some("unknown"), Some("required")).is_none());
+        assert!(pack_env(None, Some("required")).is_none());
     }
 
     #[test]

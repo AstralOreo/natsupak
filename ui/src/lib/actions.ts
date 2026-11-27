@@ -44,3 +44,16 @@ export async function importModpack() {
     if (msg !== "Cancelled") app.error(`Import failed: ${msg}`);
   }
 }
+
+/** Creates an instance from a modpack version on Modrinth; progress shows in Downloads. */
+export async function installModpack(versionId: string, title: string) {
+  app.info(`Installing ${title}… Progress is shown in Downloads.`);
+  try {
+    const r = await api.packInstall(versionId, title);
+    await app.refreshInstances();
+    app.info(`Installed ${r.name}`, { label: "Open", run: () => app.openInstance(r.instance_id) });
+  } catch (e) {
+    const msg = message(e);
+    if (msg !== "Cancelled") app.error(`Install failed: ${msg}`);
+  }
+}

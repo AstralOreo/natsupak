@@ -17,6 +17,7 @@
   import { api, message } from "../lib/api";
   import { browse, installable, modLoaders, typeLabels } from "../lib/browse.svelte";
   import { agoIso, bytes, compact, loaderLabel } from "../lib/format";
+  import { installModpack } from "../lib/actions";
   import { app } from "../lib/store.svelte";
   import type { ModrinthVersion, Project } from "../lib/types";
 
@@ -71,12 +72,24 @@
   let installedHere = $derived(project && target ? browse.installed[project.id] : undefined);
   let busy = $derived(!!project && browse.isInstalling(browse.targetId, project.id));
   let canInstall = $derived(!!project && installable.includes(project.project_type));
+  let isPack = $derived(project?.project_type === "modpack");
+  let packBusy = $state(false);
   let anyCompatible = $derived(!target || (versions ?? []).some(compatible));
 
   function install(versionId: string | null = null) {
     if (!project) return;
     if (target) browse.install(target.id, project.id, project.title, versionId);
     else pickerOpen = true;
+  }
+
+  async function installPack(v: ModrinthVersion) {
+    if (!project || packBusy) return;
+    packBusy = true;
+    try {
+      await installModpack(v.id, project.title);
+    } finally {
+      packBusy = false;
+    }
   }
 
   function link(url: string | null) {
@@ -137,8 +150,11 @@
               {target.config.name} ({target.config.minecraft_version} · {loaderLabel(target.config, false)})
             </span>
           {/if}
-        {:else if project.project_type === "modpack"}
-          <span class="faint small">Modpack import comes with the modpack milestone.</span>
+        {:else if isPack}
+          <button class="btn primary big" disabled={!versions?.length || packBusy} onclick={() => installPack(versions![0])}>
+            {#if packBusy}<LoaderCircle size={16} class="spin" /> Installing…{:else}<Download size={16} /> Install as instance{/if}
+          </button>
+          {#if versions?.[0]}<span class="faint small">{versions[0].version_number} · creates a new instance</span>{/if}
         {/if}
         <div class="links">
           {#if project.source_url}<button class="btn ghost icon" title="Source code" onclick={() => link(project!.source_url)}><Code size={16} /></button>{/if}
@@ -203,7 +219,9 @@
                 <span class="dim small">{short(v.game_versions)}</span>
                 <span class="dim small">{v.loaders.map(pretty).join(", ")}</span>
                 <span class="faint small num">{agoIso(v.date_published)}{file ? ` · ${bytes(file.size)}` : ""}</span>
-                {#if canInstall}
+                {#if isPack}
+                  <button class="btn" disabled={packBusy} onclick={() => installPack(v)}>Install</button>
+                {:else if canInstall}
                   <button
                     class="btn"
                     disabled={!compatible(v) || busy || installedHere?.version_id === v.id}

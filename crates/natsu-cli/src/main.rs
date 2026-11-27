@@ -125,6 +125,13 @@ enum PackCmd {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Create a new instance from a modpack version on Modrinth
+    Install {
+        /// Modrinth version id
+        version_id: String,
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Write an instance to a .mrpack file
     Export {
         instance: String,
@@ -372,14 +379,22 @@ async fn pack(dl: &Downloader, data: &DataDir, cmd: PackCmd) -> Result<()> {
     use natsu_mods::{Modrinth, mrpack};
     let mr = Modrinth::new(dl.clone());
     match cmd {
-        PackCmd::Import { file, name } => {
+        PackCmd::Import { .. } | PackCmd::Install { .. } => {
             let progress: natsu_download::ProgressFn = std::sync::Arc::new(|p| {
                 eprint!("\r    {}/{} files   ", p.done_files, p.total_files);
                 if p.done_files == p.total_files {
                     eprintln!();
                 }
             });
-            let r = mrpack::import(&mr, data, &file, name.as_deref(), Some(progress)).await?;
+            let r = match cmd {
+                PackCmd::Import { file, name } => {
+                    mrpack::import(&mr, data, &file, name.as_deref(), None, Some(progress)).await?
+                }
+                PackCmd::Install { version_id, name } => {
+                    mrpack::install_version(&mr, data, &version_id, name.as_deref(), Some(progress)).await?
+                }
+                PackCmd::Export { .. } => unreachable!(),
+            };
             let loader = r
                 .loader
                 .as_ref()

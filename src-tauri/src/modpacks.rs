@@ -32,7 +32,23 @@ pub async fn pack_import(
         .unwrap_or_else(|| "Importing modpack".into());
     // The instance id is only known once the pack has been read.
     run_task(&app, &state, String::new(), title, "modpack", move |progress| async move {
-        mrpack::import(&mr, &data, &path, name.as_deref(), Some(progress)).await
+        mrpack::import(&mr, &data, &path, name.as_deref(), None, Some(progress)).await
+    })
+    .await
+}
+
+/// Creates an instance from a modpack version on Modrinth.
+#[tauri::command]
+pub async fn pack_install(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    version_id: String,
+    title: String,
+) -> CmdResult<ImportReport> {
+    let data = state.data()?;
+    let mr = Modrinth::new(state.dl());
+    run_task(&app, &state, String::new(), format!("Installing {title}"), "modpack", move |progress| async move {
+        mrpack::install_version(&mr, &data, &version_id, Some(&title), Some(progress)).await
     })
     .await
 }
