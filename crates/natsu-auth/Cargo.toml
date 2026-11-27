@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 natsu-core.workspace = true
 base64.workspace = true
+getrandom.workspace = true
+sha2.workspace = true
 reqwest.workspace = true
 secret-service.workspace = true
 serde.workspace = true

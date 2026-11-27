@@ -248,7 +248,7 @@
     <div class="set-row">
       <span class="name">
         Azure client ID
-        <span class="sub">Your own Azure app registration (docs/AZURE.md), approved by Mojang.</span>
+        <span class="sub">Optional. Natsupak signs in with its built-in app unless you use your own (docs/AZURE.md).</span>
       </span>
       <input bind:value={form.clientId} placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false" class="num" />
     </div>

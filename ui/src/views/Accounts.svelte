@@ -13,9 +13,21 @@
   let code = $state<LoginCode | null>(null);
   let loginError = $state<string | null>(null);
 
-  let hasClientId = $derived(!!app.config?.azure_client_id);
-
   async function add() {
+    signingIn = true;
+    loginError = null;
+    try {
+      const account = await api.loginBrowser();
+      await app.refreshAccounts();
+      signingIn = false;
+      app.info(`Signed in as ${account.username}`);
+    } catch (e) {
+      if (signingIn) loginError = message(e);
+    }
+  }
+
+  // Fallback for machines without a usable browser: enter a code on another device.
+  async function addWithCode() {
     signingIn = true;
     code = null;
     loginError = null;
@@ -66,7 +78,7 @@
 <div class="page">
   <header>
     <h1>Accounts</h1>
-    <button class="btn primary" onclick={add} disabled={!hasClientId}><Plus size={15} /> Add Microsoft account</button>
+    <button class="btn primary" onclick={add}><Plus size={15} /> Add Microsoft account</button>
   </header>
 
   {#if app.config?.dev_offline_account}
@@ -76,18 +88,10 @@
     </p>
   {/if}
 
-  {#if !hasClientId}
-    <div class="empty">
-      <h2>Microsoft sign-in needs an Azure app ID</h2>
-      <p>
-        Register a free Azure app, paste its client ID in Settings, then come back here. The steps are in
-        docs/AZURE.md.
-      </p>
-      <button class="btn" onclick={() => app.go({ view: "settings" })}>Open settings</button>
-    </div>
-  {:else if app.accounts.accounts.length === 0}
+  {#if app.accounts.accounts.length === 0}
     <div class="empty">
       <p>No accounts yet. Add the Microsoft account that owns Minecraft: Java Edition.</p>
+      <button class="btn ghost" onclick={addWithCode}>No browser here? Sign in with a code</button>
     </div>
   {:else}
     <ul class="accounts">
@@ -115,9 +119,7 @@
 <Modal bind:open={signingIn} title="Sign in with Microsoft" onclose={closeLogin}>
   {#if loginError}
     <p class="err">{loginError} <CopyButton text={loginError} label="Copy error" size={13} /></p>
-  {:else if !code}
-    <p class="dim">Requesting a sign-in code…</p>
-  {:else}
+  {:else if code}
     {@const c = code}
     <p>Open the Microsoft sign-in page and enter this code:</p>
     <div class="code">
@@ -133,6 +135,9 @@
       <ExternalLink size={15} /> Open {c.verification_uri.replace(/^https:\/\//, "")}
     </button>
     <p class="dim waiting">Waiting for you to finish signing in…</p>
+  {:else}
+    <p>Finish signing in in your browser, then come back here.</p>
+    <p class="dim waiting">Waiting for Microsoft…</p>
   {/if}
 
   {#snippet footer()}

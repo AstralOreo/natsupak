@@ -1,6 +1,7 @@
 /// Service URLs, overridable so the whole chain can be tested offline.
 #[derive(Debug, Clone)]
 pub struct Endpoints {
+    pub authorize: String,
     pub device_code: String,
     pub token: String,
     pub xbl: String,
@@ -12,6 +13,7 @@ pub struct Endpoints {
 impl Default for Endpoints {
     fn default() -> Self {
         Self {
+            authorize: "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize".into(),
             device_code: "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode".into(),
             token: "https://login.microsoftonline.com/consumers/oauth2/v2.0/token".into(),
             xbl: "https://user.auth.xboxlive.com/user/authenticate".into(),
@@ -27,6 +29,7 @@ impl Endpoints {
     pub fn with_base(base: &str) -> Self {
         let base = base.trim_end_matches('/');
         Self {
+            authorize: format!("{base}/consumers/oauth2/v2.0/authorize"),
             device_code: format!("{base}/consumers/oauth2/v2.0/devicecode"),
             token: format!("{base}/consumers/oauth2/v2.0/token"),
             xbl: format!("{base}/user/authenticate"),

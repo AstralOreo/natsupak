@@ -1,7 +1,17 @@
 # Azure app registration (Microsoft sign-in)
 
-Natsupak signs in with **your own** Azure app. The app's client ID is
-not a secret and lives in `~/.config/natsupak/config.toml`.
+Natsupak ships with its own public client ID (`1ad5ceaf-634e-4581-ba22-90649458be74`, personal
+accounts, no secret) and signs in through your browser: OAuth 2.0 authorization code
+with PKCE (S256) and a one-shot listener on `http://localhost:<port>`. Tokens go to
+the system keyring and refresh automatically. Nothing below is needed unless you
+want your **own** app: set `azure_client_id` in `~/.config/natsupak/config.toml`.
+
+The app registration needs: *Personal Microsoft accounts only*, platform **Mobile and
+desktop applications** with redirect URI `http://localhost`, and **Allow public client
+flows = Yes**. Minecraft services only accept apps Mojang has approved
+(<https://aka.ms/AppRegInfo>). `natsu account add --device-code` uses the device-code flow instead.
+
+---
 
 ## 1. Register the app
 

@@ -143,6 +143,13 @@ pub async fn refresh(
     Ok(t)
 }
 
+pub(crate) async fn tokens_from(ctx: &'static str, resp: reqwest::Response) -> Result<MsTokens> {
+    if !resp.status().is_success() {
+        return Err(oauth_error(ctx, resp).await);
+    }
+    tokens(ctx, resp).await
+}
+
 async fn tokens(ctx: &'static str, resp: reqwest::Response) -> Result<MsTokens> {
     let t: TokenResponse = json(ctx, check(ctx, resp).await?).await?;
     Ok(MsTokens {

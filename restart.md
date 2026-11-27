@@ -1,5 +1,8 @@
 # Restart
 
+## Browser sign-in (2026-11-27)
+Added OAuth code + PKCE with a localhost callback (`natsu-auth/src/browser.rs`), the built-in client ID `DEFAULT_CLIENT_ID`, `login_browser` command, CLI `account add` (browser, `--device-code` fallback), Accounts UI. The chain, keyring and refresh already existed. Tests: mock-server flow incl. state validation (forged state ignored), denial, PKCE vector. NOT tried against real Microsoft; Mojang must approve the app ID (`aka.ms/AppRegInfo`) or Minecraft login returns an "unapproved app" error. Next: user signs in once with a real account.
+
 ## Modpack import/export finished (2026-11-27, after the M7 stop below)
 - Added: install a modpack version from Modrinth (`mrpack::install_version`, Tauri `pack_install`, `natsu pack install`; Project page button + per-version Install; Browse notice), `[source]` recorded in `instance.toml` (`PackSource`, kept by the settings save), per-file `env` on export (`pack_env`).
 - Checks: `cargo test --workspace` 60 passed (1 new), clippy clean, `npm run check` 0/0, `npm run build` OK. CLI run against Modrinth: installed Fabulously Optimized 15.0.0-beta.4, `[source]` written, re-export gave 50 linked files with `env`.

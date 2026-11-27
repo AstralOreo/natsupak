@@ -3,6 +3,7 @@
 use natsu_auth::{AccountInfo, AccountsFile};
 use serde::Serialize;
 use tauri::State;
+use tauri_plugin_opener::OpenerExt;
 
 use crate::state::{AppState, CmdResult, err};
 
@@ -41,6 +42,24 @@ pub async fn complete_login(state: State<'_, AppState>) -> CmdResult<AccountInfo
     };
     let auth = state.auth()?;
     let task = tokio::spawn(async move { auth.complete_login(&code).await });
+    *state.login_task.lock().unwrap() = Some(task.abort_handle());
+    let result = task.await;
+    state.login_task.lock().unwrap().take();
+    match result {
+        Ok(r) => Ok(r?),
+        Err(e) if e.is_cancelled() => err("Sign-in cancelled"),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// Browser sign-in (authorization code + PKCE): opens the system browser and
+/// resolves once Microsoft redirects back and the account is stored.
+#[tauri::command]
+pub async fn login_browser(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<AccountInfo> {
+    let auth = state.auth()?;
+    let login = auth.begin_browser_login().await?;
+    app.opener().open_url(login.url.clone(), None::<&str>).map_err(|e| e.to_string())?;
+    let task = tokio::spawn(async move { auth.complete_browser_login(login).await });
     *state.login_task.lock().unwrap() = Some(task.abort_handle());
     let result = task.await;
     state.login_task.lock().unwrap().take();

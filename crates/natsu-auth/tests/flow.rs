@@ -254,10 +254,69 @@ async fn remove_deletes_tokens_and_metadata() {
 }
 
 #[tokio::test]
-async fn client_id_is_only_needed_to_reach_microsoft() {
-    let auth = Authenticator::new(reqwest::Client::new(), Some("  "), &DataDir::new("/nonexistent"), MemoryStore::default());
-    assert!(auth.accounts().unwrap().accounts.is_empty());
-    assert!(matches!(auth.start_login().await, Err(Error::NoClientId)));
+async fn blank_client_id_falls_back_to_the_built_in_app() {
+    let e = env("blank").await;
+    let auth = Authenticator::new(reqwest::Client::new(), Some("  "), &DataDir::new("/nonexistent"), MemoryStore::default())
+        .with_endpoints(Endpoints::with_base(&e.server.uri()));
+    let login = auth.begin_browser_login().await.unwrap();
+    assert!(login.url.contains(&format!("client_id={}", natsu_auth::DEFAULT_CLIENT_ID)));
+    assert!(login.url.contains("code_challenge_method=S256"));
+    assert!(login.url.contains("scope=XboxLive.signin%20offline_access"));
+}
+
+fn query(url: &str, key: &str) -> String {
+    let q = url.split_once('?').unwrap().1;
+    let v = q.split('&').find_map(|kv| kv.strip_prefix(&format!("{key}="))).unwrap();
+    v.replace("%3A", ":").replace("%2F", "/")
+}
+
+async fn hit(redirect: &str, q: &str) {
+    let port = redirect.rsplit(':').next().unwrap();
+    let _ = reqwest::get(format!("http://127.0.0.1:{port}/?{q}")).await;
+}
+
+#[tokio::test]
+async fn browser_login_validates_state_and_uses_pkce() {
+    let e = env("browser").await;
+    Mock::given(method("POST"))
+        .and(path("/consumers/oauth2/v2.0/token"))
+        .and(body_string_contains("grant_type=authorization_code"))
+        .and(body_string_contains("code=the-code"))
+        .and(body_string_contains("code_verifier="))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "ms-access", "refresh_token": "ms-refresh-1", "expires_in": 3600
+        })))
+        .with_priority(1)
+        .mount(&e.server)
+        .await;
+
+    let login = e.auth.begin_browser_login().await.unwrap();
+    let redirect = query(&login.url, "redirect_uri");
+    let state = query(&login.url, "state");
+    assert!(redirect.starts_with("http://localhost:"));
+    let task = tokio::spawn({
+        let redirect = redirect.clone();
+        async move {
+            // A forged callback with the wrong state is ignored...
+            hit(&redirect, "code=evil&state=wrong").await;
+            // ...and the real one completes the sign-in.
+            hit(&redirect, &format!("code=the-code&state={state}")).await;
+        }
+    });
+    let info = e.auth.complete_browser_login(login).await.unwrap();
+    task.await.unwrap();
+    assert_eq!(info.username, "Steve");
+    assert_eq!(e.auth.accounts().unwrap().active.as_deref(), Some(UUID));
+}
+
+#[tokio::test]
+async fn browser_login_reports_denial() {
+    let e = env("denied").await;
+    let login = e.auth.begin_browser_login().await.unwrap();
+    let redirect = query(&login.url, "redirect_uri");
+    let state = query(&login.url, "state");
+    tokio::spawn(async move { hit(&redirect, &format!("error=access_denied&state={state}")).await });
+    assert!(matches!(e.auth.complete_browser_login(login).await, Err(Error::LoginDeclined)));
 }
 
 fn store_of(auth: &Authenticator<MemoryStore>) -> &MemoryStore {

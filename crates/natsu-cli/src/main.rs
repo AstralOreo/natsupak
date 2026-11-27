@@ -152,8 +152,12 @@ enum PackCmd {
 
 #[derive(Subcommand)]
 enum AccountCmd {
-    /// Sign in with a Microsoft account
-    Add,
+    /// Sign in with a Microsoft account (opens the browser)
+    Add {
+        /// Show a code to enter on another device instead of opening a browser
+        #[arg(long)]
+        device_code: bool,
+    },
     /// List accounts (* marks the active one)
     List,
     /// Make an account the active one
@@ -263,11 +267,19 @@ async fn main() -> Result<()> {
 
 async fn account(auth: &Authenticator<KeyringStore>, command: AccountCmd) -> Result<()> {
     match command {
-        AccountCmd::Add => {
-            let code = auth.start_login().await?;
-            println!("{}", code.message);
-            println!("Waiting for you to finish signing in…");
-            let info = auth.complete_login(&code).await?;
+        AccountCmd::Add { device_code } => {
+            let info = if device_code {
+                let code = auth.start_login().await?;
+                println!("{}", code.message);
+                println!("Waiting for you to finish signing in…");
+                auth.complete_login(&code).await?
+            } else {
+                let login = auth.begin_browser_login().await?;
+                println!("Open this link to sign in (it should open by itself):\n{}", login.url);
+                let _ = std::process::Command::new("xdg-open").arg(&login.url).spawn();
+                println!("Waiting for you to finish signing in…");
+                auth.complete_browser_login(login).await?
+            };
             println!("Signed in as {} ({})", info.username, info.uuid);
         }
         AccountCmd::List => {

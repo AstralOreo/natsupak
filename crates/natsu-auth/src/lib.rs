@@ -2,6 +2,7 @@
 //! Live → XSTS → Minecraft services. Tokens are kept in the system keyring;
 //! `accounts.json` holds only public profile data.
 
+pub mod browser;
 pub mod endpoints;
 mod error;
 pub mod minecraft;
@@ -18,8 +19,13 @@ use natsu_core::{account::LaunchAccount, paths::DataDir};
 
 pub use endpoints::Endpoints;
 pub use error::{Error, Result};
+pub use browser::BrowserLogin;
 pub use msa::DeviceCode;
 pub use store::{AccountInfo, AccountSecrets, AccountsFile, KeyringStore, MemoryStore, SecretStore};
+
+/// Natsupak's public (secret-less) Azure app registration; `azure_client_id` in
+/// config.toml overrides it.
+pub const DEFAULT_CLIENT_ID: &str = "1ad5ceaf-634e-4581-ba22-90649458be74";
 
 /// Refresh the Minecraft token when it has less than this left.
 const REFRESH_MARGIN_SECS: u64 = 10 * 60;
@@ -36,7 +42,12 @@ impl<S: SecretStore> Authenticator<S> {
     /// `client_id` is the user's Azure app ID from config.toml. It is only
     /// required for calls that reach Microsoft (sign-in, token refresh).
     pub fn new(http: reqwest::Client, client_id: Option<&str>, data: &DataDir, store: S) -> Self {
-        let client_id = client_id.map(str::trim).filter(|c| !c.is_empty()).map(str::to_owned);
+        let client_id = client_id
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .unwrap_or(DEFAULT_CLIENT_ID)
+            .to_owned();
+        let client_id = Some(client_id);
         Self {
             http,
             client_id,
@@ -63,7 +74,17 @@ impl<S: SecretStore> Authenticator<S> {
         AccountsFile::load(&self.accounts_path)
     }
 
-    /// Step 1 of adding an account: show `user_code` and `verification_uri`.
+    /// Browser sign-in (PKCE): open `.url`, then pass it to `complete_browser_login`.
+    pub async fn begin_browser_login(&self) -> Result<BrowserLogin> {
+        browser::begin(&self.endpoints, self.client_id()?).await
+    }
+
+    pub async fn complete_browser_login(&self, login: BrowserLogin) -> Result<AccountInfo> {
+        let ms = login.finish(&self.http, &self.endpoints, self.client_id()?).await?;
+        self.store_login(&ms).await
+    }
+
+    /// Step 1 of adding an account (device code): show `user_code` and `verification_uri`.
     pub async fn start_login(&self) -> Result<DeviceCode> {
         msa::start_device_code(&self.http, &self.endpoints, self.client_id()?).await
     }
@@ -72,7 +93,11 @@ impl<S: SecretStore> Authenticator<S> {
     /// stores the account. Signing in again with the same account updates it.
     pub async fn complete_login(&self, code: &DeviceCode) -> Result<AccountInfo> {
         let ms = msa::poll_device_code(&self.http, &self.endpoints, self.client_id()?, code).await?;
-        let (info, secrets) = self.sign_in_minecraft(&ms).await?;
+        self.store_login(&ms).await
+    }
+
+    async fn store_login(&self, ms: &msa::MsTokens) -> Result<AccountInfo> {
+        let (info, secrets) = self.sign_in_minecraft(ms).await?;
         self.store.save(&info.uuid, &info.username, &secrets).await?;
         let mut file = self.accounts()?;
         file.upsert(info.clone());

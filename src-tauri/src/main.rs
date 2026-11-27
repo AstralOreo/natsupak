@@ -101,6 +101,7 @@ fn main() {
             launch::cancel_task,
             accounts::list_accounts,
             accounts::start_login,
+            accounts::login_browser,
             accounts::complete_login,
             accounts::cancel_login,
             accounts::set_active_account,

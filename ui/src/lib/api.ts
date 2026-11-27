@@ -98,6 +98,7 @@ export const api = {
   packExport: (e: PackExport) => invoke<ExportReport>("pack_export", { ...e }),
 
   listAccounts: () => invoke<AccountsFile>("list_accounts"),
+  loginBrowser: () => invoke<Account>("login_browser"),
   startLogin: () => invoke<LoginCode>("start_login"),
   completeLogin: () => invoke<Account>("complete_login"),
   cancelLogin: () => invoke<void>("cancel_login"),

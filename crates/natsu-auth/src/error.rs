@@ -22,6 +22,10 @@ pub enum Error {
     OAuth { error: String, description: String },
     #[error("the sign-in code expired before it was used; start again")]
     DeviceCodeExpired,
+    #[error("the browser sign-in did not complete in time; start again")]
+    BrowserTimeout,
+    #[error("the browser sign-in failed: {0}")]
+    BrowserLogin(String),
     #[error("sign-in was declined")]
     LoginDeclined,
     #[error("Xbox Live refused the sign-in: {message} (XErr {code})")]
