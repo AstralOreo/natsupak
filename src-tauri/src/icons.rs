@@ -98,7 +98,12 @@ pub fn migrate_icon(data: &DataDir, inst: &mut Instance) {
 /// sources (pixel art) keep hard edges; everything else is resampled smoothly,
 /// so the webview never has to upscale or pixelate it.
 fn square_icon(src: &Path) -> CmdResult<image::DynamicImage> {
-    let img = image::open(src).map_err(|e| format!("Cannot read {}: {e}", src.display()))?;
+    // Sniff the format from the content: file names lie (a WebP saved as .png).
+    let img = image::ImageReader::open(src)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| format!("Cannot read {}: {e}", src.display()))?
+        .decode()
+        .map_err(|e| format!("Cannot read {}: {e}", src.display()))?;
     let side = img.width().min(img.height());
     if side == 0 {
         return err("That image is empty");
@@ -288,6 +293,19 @@ mod tests {
             .max()
             .unwrap();
         assert!(jump <= 3, "blocky: jump {jump}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn webp_content_with_png_name_is_read() {
+        let dir = std::env::temp_dir().join(format!("natsu-icon-webp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = image::RgbaImage::from_fn(96, 96, |x, y| image::Rgba([(x * 2) as u8, (y * 2) as u8, 90, 255]));
+        let src = dir.join("pack.png");
+        let mut bytes = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::WebP).unwrap();
+        std::fs::write(&src, bytes).unwrap();
+        assert_eq!(square_icon(&src).unwrap().width(), ICON_SIZE);
         std::fs::remove_dir_all(dir).ok();
     }
 }

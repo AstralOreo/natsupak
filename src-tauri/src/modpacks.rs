@@ -58,8 +58,9 @@ pub async fn pack_install(
         && let Ok(project) = mr.project(&pid).await
         && let Some(url) = project.icon_url
         && let Ok(bytes) = mr.downloader().get_bytes(&url).await
+        && let Err(e) = crate::icons::set_icon_from_bytes(&data, &mut inst, &bytes, &project.slug)
     {
-        let _ = crate::icons::set_icon_from_bytes(&data, &mut inst, &bytes, &project.slug);
+        eprintln!("natsupak: could not set the pack icon: {}", e.0);
     }
     Ok(report)
 }
