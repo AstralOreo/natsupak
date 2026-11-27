@@ -286,7 +286,7 @@
                 {#if hit.icon_url}
                   <img class="icon" src={hit.icon_url} alt="" loading="lazy" />
                 {:else}
-                  <span class="icon blank"><Blocks size={26} strokeWidth={1.4} /></span>
+                  <span class="icon blank"><Blocks size={39} strokeWidth={1.4} /></span>
                 {/if}
                 <div class="main">
                   <div class="title">
@@ -553,7 +553,7 @@
 
   .hit {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) auto;
+    grid-template-columns: 96px minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--s4);
     padding: var(--s3);
@@ -567,9 +567,9 @@
   }
 
   .icon {
-    width: 64px;
-    height: 64px;
-    border-radius: var(--radius);
+    width: 96px;
+    height: 96px;
+    border-radius: var(--radius-lg);
     object-fit: cover;
     background: var(--surface-3);
   }
@@ -681,12 +681,12 @@
 
   @media (max-width: 560px) {
     .hit {
-      grid-template-columns: 48px minmax(0, 1fr);
+      grid-template-columns: 72px minmax(0, 1fr);
     }
 
     .icon {
-      width: 48px;
-      height: 48px;
+      width: 72px;
+      height: 72px;
     }
 
     .action {
