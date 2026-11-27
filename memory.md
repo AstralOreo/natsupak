@@ -35,7 +35,7 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
 - `.mrpack` import refuses index paths that are absolute or contain `..`, and skips override entries that escape the folder or are symlinks. It only uses HTTPS download URLs, verified by SHA-1. Export leaves out disabled files.
 
 ## Git
-- Remote `origin`: https://gitea.natsuchan.net/alexys/NatsuLauncher. Branch: `main` (the remote also has a `develop` branch). Renaming to `natsupak` is pending: the user has to rename the repo in Gitea, then `git remote set-url origin https://gitea.natsuchan.net/alexys/natsupak`.
+- Remote `origin`: https://gitea.natsuchan.net/alexys/Natsupak (renamed from NatsuLauncher on 2026-11-27). Branch: `main` (the remote also has a `develop` branch). The local folder is still `~/Projects/NatsuLauncher`; renaming it is pending.
 - Commit and push at the end of every work cycle (see CLAUDE.md).
 
 ## Unknown / unverified

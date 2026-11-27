@@ -1,5 +1,5 @@
 //! The icon library: every instance icon lives in `<data>/icons/` as a
-//! 128×128 PNG, and `instance.toml` refers to it by file name. Imports are
+//! 512×512 PNG, and `instance.toml` refers to it by file name. Imports are
 //! center-cropped to a square and deduplicated by content hash.
 
 use std::path::{Path, PathBuf};
@@ -13,7 +13,10 @@ use tauri::State;
 
 use crate::state::{AppState, CmdError, CmdResult, err};
 
-const ICON_SIZE: u32 = 128;
+const ICON_SIZE: u32 = 512;
+/// Sources this small are treated as pixel art and scaled up with hard edges;
+/// larger ones are resampled smoothly.
+const PIXEL_ART_MAX: u32 = 128;
 
 #[derive(Serialize)]
 pub struct IconDto {
@@ -75,8 +78,9 @@ pub fn migrate_icon(data: &DataDir, inst: &mut Instance) {
     }
 }
 
-/// Center-crops an image to a square and scales it to 128×128, keeping
-/// pixel art crisp when it is upscaled.
+/// Center-crops an image to a square and scales it to 512×512. Small
+/// sources (pixel art) keep hard edges; everything else is resampled smoothly,
+/// so the webview never has to upscale or pixelate it.
 fn square_icon(src: &Path) -> CmdResult<image::DynamicImage> {
     let img = image::open(src).map_err(|e| format!("Cannot read {}: {e}", src.display()))?;
     let side = img.width().min(img.height());
@@ -84,7 +88,7 @@ fn square_icon(src: &Path) -> CmdResult<image::DynamicImage> {
         return err("That image is empty");
     }
     let square = img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side);
-    let filter = if side <= ICON_SIZE {
+    let filter = if side <= PIXEL_ART_MAX {
         image::imageops::FilterType::Nearest
     } else {
         image::imageops::FilterType::Lanczos3
@@ -201,14 +205,33 @@ mod tests {
         let out = square_icon(&src).unwrap().to_rgb8();
         assert_eq!(out.dimensions(), (ICON_SIZE, ICON_SIZE));
         // Only the centered middle square survives.
-        assert_eq!(out.get_pixel(0, 64), &image::Rgb([0, 255, 0]));
-        assert_eq!(out.get_pixel(127, 64), &image::Rgb([0, 255, 0]));
+        assert_eq!(out.get_pixel(0, ICON_SIZE / 2), &image::Rgb([0, 255, 0]));
+        assert_eq!(out.get_pixel(ICON_SIZE - 1, ICON_SIZE / 2), &image::Rgb([0, 255, 0]));
 
         let data = DataDir::new(&dir);
         let a = store_png(&data, &src, "x").unwrap();
         let b = store_png(&data, &src, "x").unwrap();
         assert_eq!(a, b, "same picture is stored once");
         assert!(a.starts_with("wide-") && a.ends_with(".png"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn pixel_art_keeps_hard_edges() {
+        let dir = std::env::temp_dir().join(format!("natsu-icon-px-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 16×16 checkerboard of 8×8 cells.
+        let img = image::RgbImage::from_fn(16, 16, |x, y| {
+            if (x / 8 + y / 8) % 2 == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) }
+        });
+        let src = dir.join("px.png");
+        img.save(&src).unwrap();
+        let out = square_icon(&src).unwrap().to_rgb8();
+        assert_eq!(out.dimensions(), (ICON_SIZE, ICON_SIZE));
+        // Right at the cell border there is no blended grey.
+        let half = ICON_SIZE / 2;
+        assert_eq!(out.get_pixel(half - 1, 0), &image::Rgb([0, 0, 0]));
+        assert_eq!(out.get_pixel(half, 0), &image::Rgb([255, 255, 255]));
         std::fs::remove_dir_all(dir).ok();
     }
 }

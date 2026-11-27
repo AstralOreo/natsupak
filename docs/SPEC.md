@@ -45,7 +45,7 @@ Core is UI-agnostic so a CLI can reuse it for testing. Tauri commands are thin w
 ## 3. Data model
 
 - `config.toml`: data dir, Azure client ID, default Java policy, download concurrency, `theme` (`system` = live GTK colors, the default; `dark`/`light` = built-in CurseForge-style palette).
-- Data dir: `instances/<id>/{instance.toml,minecraft/}`, `versions/`, `libraries/`, `assets/`, `runtimes/`, `icons/` (shared icon library, 128×128 PNGs center-cropped on import; instances refer to them by file name), `cache/` (content-addressed by sha1/sha512; `cache/installers/` holds Forge/NeoForge installers), `accounts.json` (profile metadata only; tokens in keyring).
+- Data dir: `instances/<id>/{instance.toml,minecraft/}`, `versions/`, `libraries/`, `assets/`, `runtimes/`, `icons/` (shared icon library, 512×512 PNGs center-cropped on import, pixel art scaled with hard edges; instances refer to them by file name), `cache/` (content-addressed by sha1/sha512; `cache/installers/` holds Forge/NeoForge installers), `accounts.json` (profile metadata only; tokens in keyring).
 - `instance.toml`: name, icon (library file name), group, MC version, `[loader] kind/version` (Forge/NeoForge: full Maven version), Java override, memory, JVM args, env vars, wrapper command, resolution, pre/post hooks, default account, mod lock list, source modpack.
 
 ## 4. Launch pipeline

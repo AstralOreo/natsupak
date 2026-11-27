@@ -118,6 +118,7 @@
   }
 
   .tile {
+    position: relative;
     display: grid;
     place-items: center;
     width: 52px;
@@ -139,10 +140,11 @@
   }
 
   .tile img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    image-rendering: pixelated;
   }
 
   .placeholder {

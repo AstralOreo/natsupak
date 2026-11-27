@@ -30,6 +30,7 @@
 
 <style>
   .icon {
+    position: relative;
     flex: none;
     display: grid;
     place-items: center;
@@ -49,10 +50,14 @@
     font-size: 36cqi;
   }
 
+  /* Pinned to the box rather than sized by percentage: WebKitGTK can size a
+     centered grid item by its natural size, leaving a margin around it.
+     Icons are stored at 512px, so the webview only ever scales them down. */
   img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    image-rendering: pixelated;
   }
 </style>

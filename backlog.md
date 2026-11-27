@@ -2,7 +2,7 @@
 
 Milestones are from `docs/SPEC.md` §7. M1–M5 are done.
 
-- **P1: Rename the remote to natsupak.** Blocked on the user: rename the repo in Gitea (Settings → Repository name). Then run `git remote set-url origin https://gitea.natsuchan.net/alexys/natsupak` and rename the local folder to `~/Projects/natsupak`.
+- **P2: Rename the local folder** `~/Projects/NatsuLauncher` → `~/Projects/natsupak` (the remote is already renamed). Do it while no session or dev server is running from the folder, then run `cargo build` again (the `target/` paths change).
 - **P1: Check M5 in the running app.** In `npm run tauri dev`: Import on My Instances, Export as modpack… in the instance menu, and progress and cancel in Downloads. Then launch an imported pack (e.g. Fabulously Optimized) to the main menu.
 - **P2: Produce mockups of the main screens before M6** (open item in the spec).
 - **P2: M6 UI polish, live GTK theme sync, Linux GPU/wrapper options** (prime-run, gamemoderun, mangohud, NVIDIA env vars).
