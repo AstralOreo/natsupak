@@ -347,7 +347,7 @@
               {#if m.icon}
                 <img class="thumb" src={m.icon} alt="" draggable="false" />
               {:else}
-                <span class="thumb placeholder"><Package size={30} strokeWidth={1.5} /></span>
+                <span class="thumb placeholder"><Package size={20} strokeWidth={1.5} /></span>
               {/if}
             {/snippet}
             {#if tracked[m.file]?.project_id}
@@ -502,7 +502,7 @@
     grid-template-columns: 36px minmax(0, 1fr) 150px 72px 48px 36px;
     align-items: center;
     gap: var(--s2);
-    min-height: 76px;
+    min-height: 60px;
     padding: var(--s1) var(--s3) var(--s1) var(--s2);
     border-top: 1px solid var(--border);
   }
@@ -549,9 +549,9 @@
 
   .thumb {
     flex: none;
-    width: 60px;
-    height: 60px;
-    border-radius: var(--radius-lg);
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius);
     object-fit: cover;
   }
 
