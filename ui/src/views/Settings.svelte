@@ -11,6 +11,7 @@
   import GameOptionsEditor from "../components/GameOptionsEditor.svelte";
   import { fromForm, toForm, type GameForm } from "../lib/gamesettings";
   import { changes, toUi } from "../lib/gameoptions";
+  import { ask } from "@tauri-apps/plugin-dialog";
 
   // User override files (gtk-N.0/gtk.css) by short name; the rest are the
   // theme's own file and @imports.
@@ -67,21 +68,26 @@
   let gameOptions = $state<GameOptions | null>(null);
   let optForm = $state<Record<string, string>>({});
   let optBase = $state<Record<string, string>>({});
+  let optCustom = $state(false);
   function loadOptions(o: GameOptions) {
     gameOptions = o;
     optBase = toUi(o.values);
     optForm = { ...optBase };
+    optCustom = o.exists;
   }
   api.getGameDefaults().then(loadGame).catch((e) => app.error(message(e)));
   api.getGameOptions().then(loadOptions).catch(() => {});
   let gameDirty = $derived(!!game && JSON.stringify(game) !== gameBase);
-  let optDirty = $derived(Object.keys(changes(optForm, optBase)).length > 0);
+  let optDirty = $derived(
+    !!gameOptions && (optCustom !== gameOptions.exists || (optCustom && Object.keys(changes(optForm, optBase)).length > 0)),
+  );
   let anyDirty = $derived(dirty || gameDirty || optDirty);
 
   function revert() {
     form = initial();
     if (gameBase) game = JSON.parse(gameBase);
     optForm = { ...optBase };
+    optCustom = gameOptions?.exists ?? false;
     error = null;
   }
   let saving = $state(false);
@@ -102,7 +108,22 @@
         baseline = JSON.stringify(form);
       }
       if (gameDirty && game) loadGame(await api.setGameDefaults(fromForm(game)));
-      if (optDirty) loadOptions(await api.setGameOptions(changes(optForm, optBase)));
+      if (optDirty) {
+        if (optCustom) {
+          loadOptions(await api.setGameOptions(changes(optForm, optBase)));
+        } else if (
+          await ask("New instances will start with Minecraft's own defaults. Existing instances are not changed.", {
+            title: "Stop customizing the game's settings?",
+            kind: "warning",
+            okLabel: "Stop customizing",
+            cancelLabel: "Keep them",
+          })
+        ) {
+          loadOptions(await api.clearGameOptions());
+        } else {
+          optCustom = true;
+        }
+      }
       app.info("Settings saved");
     } catch (err) {
       error = message(err);
@@ -134,155 +155,112 @@
   <h1>Settings</h1>
 
   <section>
-    <div class="about">
-      <h2>Appearance</h2>
-      <p class="help">Applies immediately.</p>
+    <div class="set-head"><h2>Appearance</h2><span class="hint">Applies immediately.</span></div>
+    <div class="modes" role="radiogroup" aria-label="Colors">
+      {#each modes as m (m.id)}
+        {@const swatches = m.id === "system" ? gtkSwatches : m.id === "natsupak" ? builtIn[autoScheme] : builtIn[m.id]}
+        <button
+          type="button"
+          class="mode"
+          class:on={theme.mode === m.id}
+          role="radio"
+          aria-checked={theme.mode === m.id}
+          onclick={() => setMode(m.id)}
+        >
+          <span class="swatches" aria-hidden="true">
+            {#each swatches as c, i (i)}<span style:background={c}></span>{/each}
+            {#if swatches.length === 0}<span class="none"></span>{/if}
+          </span>
+          <span class="label">{m.label}</span>
+          <span class="help">{m.help}</span>
+        </button>
+      {/each}
     </div>
-    <div class="fields">
-      <div class="modes" role="radiogroup" aria-label="Colors">
-        {#each modes as m (m.id)}
-          {@const swatches =
-            m.id === "system" ? gtkSwatches : m.id === "natsupak" ? builtIn[autoScheme] : builtIn[m.id]}
-          <button
-            type="button"
-            class="mode"
-            class:on={theme.mode === m.id}
-            role="radio"
-            aria-checked={theme.mode === m.id}
-            onclick={() => setMode(m.id)}
-          >
-            <span class="swatches" aria-hidden="true">
-              {#each swatches as c, i (i)}<span style:background={c}></span>{/each}
-              {#if swatches.length === 0}<span class="none"></span>{/if}
-            </span>
-            <span class="label">{m.label}</span>
-            <span class="help">{m.help}</span>
-          </button>
-        {/each}
-      </div>
-      {#if theme.mode === "system"}
-        {#if theme.followsGtk}
-          <p class="help">
-            Using {theme.system?.gtk_theme ?? "your GTK theme"}{#if overrides.length > 0}
-              with overrides from {overrides.join(", ")}{/if}{#if imported > 0}
-              (and {imported} imported file{imported === 1 ? "" : "s"}){/if}. Changes from your theme tool show up within
-            a second or two.
-          </p>
-        {:else}
-          <p class="help">
-            No GTK theme colors were found, so the launcher palette is used{theme.system?.scheme
-              ? ` in ${theme.system.scheme} mode`
-              : ""}{theme.system?.accent ? " with your accent color" : ""}. Themes that define
-            <code>@define-color</code> values in gtk.css are picked up automatically.
-          </p>
-        {/if}
+    {#if theme.mode === "system"}
+      {#if theme.followsGtk}
+        <p class="help note">
+          Using {theme.system?.gtk_theme ?? "your GTK theme"}{#if overrides.length > 0}
+            with overrides from {overrides.join(", ")}{/if}{#if imported > 0}
+            (and {imported} imported file{imported === 1 ? "" : "s"}){/if}. Changes from your theme tool show up within a
+          second or two.
+        </p>
+      {:else}
+        <p class="help note">
+          No GTK theme colors were found, so the launcher palette is used{theme.system?.scheme
+            ? ` in ${theme.system.scheme} mode`
+            : ""}{theme.system?.accent ? " with your accent color" : ""}. Themes that define
+          <code>@define-color</code> values in gtk.css are picked up automatically.
+        </p>
       {/if}
-    </div>
-  </section>
-
-  <section>
-    <div class="about">
-      <h2>Minecraft</h2>
-      <p class="help">Defaults for all instances.</p>
-    </div>
-    <div class="fields">
-      <p class="help">
-        Every instance uses the Java, launch and window settings below unless it overrides a group in its own Settings
-        tab. Changes apply from the next launch.
-      </p>
-    </div>
+    {/if}
   </section>
 
   {#if game}<GameSettings bind:form={game} />{/if}
-  <GameOptionsEditor bind:form={optForm} options={gameOptions} onreplace={loadOptions} />
+  <GameOptionsEditor bind:form={optForm} bind:custom={optCustom} options={gameOptions} onreplace={loadOptions} />
 
   <section>
-    <div class="about">
-      <h2>Data folder</h2>
-      <p class="help">Instances, game versions, Java runtimes and downloads.</p>
-    </div>
-    <div class="fields">
-      <div class="row">
-        <code class="path">{app.config?.data_dir}</code>
-        {#if app.config?.data_dir}<CopyButton text={app.config.data_dir} label="Copy path" />{/if}
-      </div>
-      <div class="row">
-        <button type="button" class="btn" onclick={changeDataDir}>Change folder…</button>
+    <div class="set-head"><h2>Launcher</h2></div>
+    <div class="set-row end">
+      <span class="name">
+        Data folder
+        <span class="sub">Instances, game versions, Java runtimes and downloads. Changing it moves nothing.</span>
+      </span>
+      <div class="actions">
+        <button type="button" class="btn" onclick={changeDataDir}>Change…</button>
         <button type="button" class="btn ghost" onclick={() => app.config?.data_dir && openFolder(app.config.data_dir)}>
           <FolderOpen size={14} /> Open
         </button>
       </div>
-      <p class="help">Changing it does not move existing files; the launcher starts using the new folder.</p>
+    </div>
+    <div class="set-row path-row">
+      <code class="path selectable">{app.config?.data_dir}</code>
+      {#if app.config?.data_dir}<CopyButton text={app.config.data_dir} label="Copy path" />{/if}
+    </div>
+    <div class="set-row">
+      <span class="name">
+        Parallel downloads
+        <span class="sub">How many files download at once.</span>
+      </span>
+      <div class="range-row">
+        <input type="range" min="1" max="64" bind:value={form.concurrency} class="range" aria-label="Parallel downloads" />
+        <span class="num count">{form.concurrency}</span>
+      </div>
     </div>
   </section>
 
   <section>
-    <div class="about">
-      <h2>Microsoft sign-in</h2>
-      <p class="help">The ID of your own Azure app registration.</p>
-    </div>
-    <div class="fields">
-      <label class="field">
-        <span>Azure client ID</span>
-        <input
-          bind:value={form.clientId}
-          placeholder="00000000-0000-0000-0000-000000000000"
-          spellcheck="false"
-          class="num"
-        />
-      </label>
-      <p class="help">
-        Create one at entra.microsoft.com with public client flows allowed, then ask Mojang to approve it for Minecraft.
-        Full steps: docs/AZURE.md.
-      </p>
+    <div class="set-head"><h2>Microsoft sign-in</h2></div>
+    <div class="set-row">
+      <span class="name">
+        Azure client ID
+        <span class="sub">Your own Azure app registration (docs/AZURE.md), approved by Mojang.</span>
+      </span>
+      <input bind:value={form.clientId} placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false" class="num" />
     </div>
   </section>
 
   <section>
-    <div class="about">
-      <h2>Downloads</h2>
+    <div class="set-head"><h2>Development</h2><span class="hint">For testing before Microsoft sign-in is approved.</span></div>
+    <div class="set-row end">
+      <span class="name">Launch with an offline account</span>
+      <input type="checkbox" class="switch" bind:checked={form.devEnabled} aria-label="Launch with an offline account" />
     </div>
-    <div class="fields">
-      <label class="field">
-        <span>Parallel downloads</span>
-        <div class="row">
-          <input type="range" min="1" max="64" bind:value={form.concurrency} class="range" />
-          <span class="num count">{form.concurrency}</span>
-        </div>
-      </label>
-    </div>
+    {#if form.devEnabled}
+      <div class="set-row">
+        <span class="name">
+          Offline player name
+          <span class="sub">Offline accounts cannot join online servers.</span>
+        </span>
+        <input bind:value={form.devName} maxlength="16" spellcheck="false" />
+      </div>
+    {/if}
   </section>
 
-  <section>
-    <div class="about">
-      <h2>Development</h2>
-      <p class="help">For testing the launcher before Microsoft sign-in is approved.</p>
-    </div>
-    <div class="fields">
-      <label class="check">
-        <input type="checkbox" bind:checked={form.devEnabled} />
-        Launch with an offline account
-      </label>
-      {#if form.devEnabled}
-        <label class="field">
-          <span>Offline player name</span>
-          <input bind:value={form.devName} maxlength="16" spellcheck="false" />
-        </label>
-        <p class="help warn">Offline accounts cannot join online servers, and every launch uses this name.</p>
-      {/if}
-    </div>
-  </section>
-
-  <section>
-    <div class="about">
-      <h2>About</h2>
-    </div>
-    <div class="fields">
-      <p class="dim">Natsupak 0.1.0</p>
-      <p class="help row">
-        Settings file: {app.config?.config_path}
-        {#if app.config?.config_path}<CopyButton text={app.config.config_path} label="Copy path" size={13} />{/if}
-      </p>
+  <section class="about-sect">
+    <div class="set-head"><h2>About</h2><span class="hint">Natsupak 0.1.0</span></div>
+    <div class="set-row path-row">
+      <span class="sub selectable">Settings file: {app.config?.config_path}</span>
+      {#if app.config?.config_path}<CopyButton text={app.config.config_path} label="Copy path" size={13} />{/if}
     </div>
   </section>
 
@@ -305,40 +283,25 @@
     padding: var(--s5) var(--s6) var(--s6);
   }
 
+  .page > * {
+    max-width: 900px;
+  }
+
   section {
     display: grid;
-    grid-template-columns: 220px minmax(0, 520px);
-    gap: var(--s5);
-    padding-top: var(--s5);
+    gap: 0;
+    padding-top: var(--s4);
     border-top: 1px solid var(--border);
   }
 
-  .about {
-    display: grid;
-    align-content: start;
-    gap: var(--s1);
-  }
-
-  .fields {
-    display: grid;
-    gap: var(--s3);
-    align-content: start;
-  }
-
-  .field {
-    display: grid;
-    gap: var(--s1);
-  }
-
-  .field > span {
-    color: var(--text-dim);
-    font-weight: 500;
-  }
-
-  .row {
+  .actions {
     display: flex;
-    align-items: center;
-    gap: var(--s2);
+    gap: var(--s1);
+  }
+
+  .path-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--s2);
   }
 
   .path {
@@ -348,6 +311,12 @@
     font-family: var(--mono);
     font-size: 12px;
     overflow-wrap: anywhere;
+  }
+
+  .range-row {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
   }
 
   .range {
@@ -418,20 +387,14 @@
     font-size: 11px;
   }
 
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s2);
-  }
-
   .help {
     color: var(--text-dim);
     font-size: 12px;
-    max-width: 60ch;
   }
 
-  .help.warn {
-    color: var(--accent);
+  .note {
+    margin-top: var(--s3);
+    max-width: 70ch;
   }
 
   .savebar {
@@ -440,7 +403,6 @@
     display: flex;
     align-items: center;
     gap: var(--s2);
-    max-width: 764px;
     padding: var(--s3) var(--s4);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -454,12 +416,5 @@
 
   .err {
     color: var(--danger);
-  }
-
-  @media (max-width: 900px) {
-    section {
-      grid-template-columns: 1fr;
-      gap: var(--s3);
-    }
   }
 </style>

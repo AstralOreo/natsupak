@@ -1,8 +1,11 @@
 <script lang="ts" module>
-  import type { ContentUpdate } from "../lib/types";
+  import type { ContentUpdate, ModsList } from "../lib/types";
 
   // Update results per instance for this session (checked once on open).
   const updateCache = new Map<string, ContentUpdate[]>();
+  // The last mod list per instance: shown at once on reopening while a fresh
+  // read runs behind it.
+  const listCache = new Map<string, ModsList>();
 </script>
 
 <script lang="ts">
@@ -16,14 +19,14 @@
   import { api, message } from "../lib/api";
   import { bytes, loaderLabel, loaderNames } from "../lib/format";
   import { app } from "../lib/store.svelte";
-  import type { InstalledContent, Instance, ModEntry, ModsList } from "../lib/types";
+  import type { InstalledContent, Instance, ModEntry } from "../lib/types";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
 
   let { inst }: { inst: Instance } = $props();
 
   type Filter = "all" | "enabled" | "disabled";
 
-  let list = $state<ModsList | null>(null);
+  let list = $state<ModsList | null>(untrack(() => listCache.get(inst.id) ?? null));
   let error = $state<string | null>(null);
   let query = $state("");
   let filter = $state<Filter>("all");
@@ -130,6 +133,7 @@
     loadTracked();
     try {
       list = await api.listMods(inst.id);
+      listCache.set(inst.id, list);
       error = null;
       // Drop selections for files that are gone.
       const files = new Set(list.mods.map((m) => m.file));
@@ -327,9 +331,9 @@
           </span>
           <span class="mod" role="cell">
             {#if m.icon}
-              <img class="icon" src={m.icon} alt="" draggable="false" />
+              <img class="thumb" src={m.icon} alt="" draggable="false" />
             {:else}
-              <span class="icon placeholder"><Package size={20} strokeWidth={1.5} /></span>
+              <span class="thumb placeholder"><Package size={20} strokeWidth={1.5} /></span>
             {/if}
             <span class="names">
               <span class="name selectable" title={m.description ?? m.name}>{m.name}</span>
@@ -512,16 +516,15 @@
     min-width: 0;
   }
 
-  .icon {
+  .thumb {
     flex: none;
     width: 40px;
     height: 40px;
     border-radius: var(--radius);
-    image-rendering: pixelated;
     object-fit: cover;
   }
 
-  .icon.placeholder {
+  .thumb.placeholder {
     display: grid;
     place-items: center;
     background: var(--surface-3);

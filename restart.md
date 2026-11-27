@@ -5,6 +5,14 @@
 - Checks: `cargo test --workspace` 60 passed (1 new), clippy clean, `npm run check` 0/0, `npm run build` OK. CLI run against Modrinth: installed Fabulously Optimized 15.0.0-beta.4, `[source]` written, re-export gave 50 linked files with `env`.
 - Not done: UI clicked through in the app (no display session here), launching an imported pack, CurseForge `manifest.json` import (blocked with CurseForge).
 
+## UI pass 1 (2026-11-27, after the M7 work; NOT reviewed visually)
+- **Done in code, never seen rendered:** no screenshot tooling worked here (a debug hook for driving the UI was refused by the auto-mode classifier), so the layout changes below are checked only by `svelte-check`, `vite build`, `cargo clippy/test` and an 8 s launch of the release binary.
+- Modpack install now sets the instance icon from the Modrinth project (`icons::set_icon_from_bytes`, best effort); `[source]` and the pack's overrides (options, configs) were already applied.
+- Mods list: parsed jars are cached per file in memory (`mods.rs` `JAR_CACHE`), unknown jars are read on all cores, every instance is warmed in a background thread at startup, and `ModsTab` keeps the last list per instance (shown at once, refreshed behind it).
+- Link buttons on the project page were oversized because of a CSS class collision (`.icon` vs `btn icon`); fixed there and in `ModsTab`/`ContentTab` (now `.pic`/`.thumb`) and made 26 px.
+- Settings: stacked sections with label-left/control-right rows (`.set-row` in `app.css`), new in-game defaults editor (Video / Controls / Sound / Key bindings with `Slider.svelte`, `KeyBinding.svelte`, master "Customize the game's settings" switch, Reset to default; turning it off clears the template after a confirmation). `GameSettings` and `InstanceSettings` use the same row layout.
+- **Next:** the user looks at the pages (Settings, Instance settings, Project, Mods tab, Browse, Home, Downloads, Accounts) and lists what still looks like a web page; fix from there.
+
 ## M7 packaging done (2026-11-27)
 - AppImage built and launched: the window opens (class `natsupak`, title "Natsupak"). `makepkg -f` on a scratch copy built `natsupak-git` 0.1.0.r15.g1e69998; contents and library links checked. Not tested: installing the package, the AppImage on another distro.
 - **CurseForge paused:** the user's key cannot use search (403 on `/v1/mods/search` only); details in the backlog.

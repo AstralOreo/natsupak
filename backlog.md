@@ -2,6 +2,7 @@
 
 Milestones are from `docs/SPEC.md` §7. M1–M5 and M7 are done; M6 is implemented and awaiting review.
 
+- **P1: Review the UI pass** (see `restart.md`): Settings rows and the in-game defaults editor, instance Settings, project page buttons, Mods tab speed, modpack install icon. Pages not yet touched: Home, Instances, Browse, Downloads, Accounts, instance header.
 - **P2: Rename the local folder** `~/Projects/NatsuLauncher` → `~/Projects/natsupak` (the remote is already renamed). Do it while no session or dev server is running from the folder, then run `cargo build` again (the `target/` paths change).
 - **P1: Check M5 in the running app.** In `npm run tauri dev`: Import on My Instances, Install as instance on a modpack's Browse page, Export as modpack… in the instance menu, and progress and cancel in Downloads. Then launch an imported pack (e.g. Fabulously Optimized) to the main menu.
 - **P3: `Natsupak Logo.html`** (2.1 MB design board) sits untracked in the repo root. Decide whether to keep it outside the repo or commit it under `docs/brand/`.

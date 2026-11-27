@@ -391,3 +391,53 @@ input.switch:disabled {
     animation: none !important;
   }
 }
+
+/* Settings lists: a label on the left, its control on the right ------------ */
+
+.set-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s3);
+  margin: 0 0 var(--s2);
+}
+
+.set-head h2 {
+  font-size: 16px;
+}
+
+.set-head .hint {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.set-group {
+  margin: var(--s4) 0 var(--s1);
+  font-family: var(--font-brand);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--s5);
+  min-height: 36px;
+}
+
+/* Switches, key fields, short inputs sit at the right edge. */
+.set-row.end > :last-child {
+  justify-self: end;
+}
+
+.set-row .name {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.set-row .sub {
+  color: var(--text-faint);
+  font-size: 12px;
+}

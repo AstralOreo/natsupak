@@ -167,9 +167,7 @@
 
   section {
     display: grid;
-    grid-template-columns: 220px 1fr;
-    gap: var(--s5);
-    padding-top: var(--s5);
+    padding-top: var(--s4);
     border-top: 1px solid var(--border);
   }
 
@@ -179,20 +177,34 @@
   }
 
   .about {
-    display: grid;
-    align-content: start;
-    gap: var(--s1);
+    display: flex;
+    align-items: baseline;
+    gap: var(--s3);
+    margin-bottom: var(--s2);
+  }
+
+  .about h2 {
+    font-size: 16px;
   }
 
   .fields {
     display: grid;
-    gap: var(--s4);
-    max-width: 520px;
+    gap: var(--s1);
   }
 
+  /* A label on the left, its control on the right; help text and anything
+     after it takes a full row below. */
   .field {
     display: grid;
-    gap: var(--s1);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--s5);
+    row-gap: var(--s1);
+    min-height: 36px;
+  }
+
+  .field > :nth-child(n + 3) {
+    grid-column: 1 / -1;
   }
 
   .field > span,
@@ -243,10 +255,4 @@
     color: var(--danger);
   }
 
-  @media (max-width: 900px) {
-    section {
-      grid-template-columns: 1fr;
-      gap: var(--s3);
-    }
-  }
 </style>

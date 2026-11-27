@@ -114,7 +114,7 @@
     <div class="empty faint"><LoaderCircle size={22} class="spin" /></div>
   {:else}
     <header class="head">
-      {#if project.icon_url}<img class="icon" src={project.icon_url} alt="" />{:else}<span class="icon"></span>{/if}
+      {#if project.icon_url}<img class="pic" src={project.icon_url} alt="" />{:else}<span class="pic"></span>{/if}
       <div class="title">
         <h1>{project.title}</h1>
         <p class="dim">
@@ -157,14 +157,14 @@
           {#if versions?.[0]}<span class="faint small">{versions[0].version_number} · creates a new instance</span>{/if}
         {/if}
         <div class="links">
-          {#if project.source_url}<button class="btn ghost icon" title="Source code" onclick={() => link(project!.source_url)}><Code size={16} /></button>{/if}
-          {#if project.issues_url}<button class="btn ghost icon" title="Issues" onclick={() => link(project!.issues_url)}><Bug size={16} /></button>{/if}
-          {#if project.wiki_url}<button class="btn ghost icon" title="Wiki" onclick={() => link(project!.wiki_url)}><BookOpen size={16} /></button>{/if}
-          {#if project.discord_url}<button class="btn ghost icon" title="Discord" onclick={() => link(project!.discord_url)}><MessageCircle size={16} /></button>{/if}
+          {#if project.source_url}<button class="btn ghost icon" title="Source code" onclick={() => link(project!.source_url)}><Code size={14} /></button>{/if}
+          {#if project.issues_url}<button class="btn ghost icon" title="Issues" onclick={() => link(project!.issues_url)}><Bug size={14} /></button>{/if}
+          {#if project.wiki_url}<button class="btn ghost icon" title="Wiki" onclick={() => link(project!.wiki_url)}><BookOpen size={14} /></button>{/if}
+          {#if project.discord_url}<button class="btn ghost icon" title="Discord" onclick={() => link(project!.discord_url)}><MessageCircle size={14} /></button>{/if}
           <button
             class="btn ghost icon"
             title="Open on Modrinth"
-            onclick={() => link(`https://modrinth.com/${project!.project_type}/${project!.slug}`)}><ExternalLink size={16} /></button
+            onclick={() => link(`https://modrinth.com/${project!.project_type}/${project!.slug}`)}><ExternalLink size={14} /></button
           >
         </div>
       </div>
@@ -305,7 +305,7 @@
     padding: var(--s3) var(--s5) var(--s4);
   }
 
-  .icon {
+  .pic {
     width: 96px;
     height: 96px;
     border-radius: var(--radius-lg);
@@ -364,9 +364,9 @@
   }
 
   .big {
-    height: 40px;
-    min-width: 150px;
-    font-size: 14px;
+    height: 34px;
+    min-width: 140px;
+    font-size: 13px;
   }
 
   .btn.installed {
@@ -385,6 +385,17 @@
   .links {
     display: flex;
     gap: 2px;
+  }
+
+  .links .btn {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
+    color: var(--text-dim);
+  }
+
+  .links .btn:hover {
+    color: var(--text);
   }
 
   .tabs {
@@ -581,7 +592,7 @@
       grid-template-columns: 72px minmax(0, 1fr);
     }
 
-    .icon {
+    .pic {
       width: 72px;
       height: 72px;
     }

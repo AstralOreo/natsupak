@@ -126,6 +126,20 @@ fn store_png(data: &DataDir, src: &Path, fallback_slug: &str) -> CmdResult<Strin
     Ok(name)
 }
 
+/// Gives `inst` the icon in `bytes` (any image format), adding it to the library.
+pub(crate) fn set_icon_from_bytes(data: &DataDir, inst: &mut Instance, bytes: &[u8], stem: &str) -> CmdResult<()> {
+    let tmp = std::env::temp_dir().join(format!("natsu-{}-{}.img", std::process::id(), slugify(stem)));
+    std::fs::write(&tmp, bytes)?;
+    // The file's stem names the library entry, so give it a readable one.
+    let named = tmp.with_file_name(format!("{}.png", slugify(stem)));
+    std::fs::rename(&tmp, &named)?;
+    let res = store_png(data, &named, &inst.id);
+    let _ = std::fs::remove_file(&named);
+    inst.config.icon = Some(res?);
+    inst.save()?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn list_icons(state: State<'_, AppState>) -> CmdResult<Vec<IconDto>> {
     let dir = state.data()?.icons();

@@ -256,27 +256,29 @@
 <style>
   section {
     display: grid;
-    grid-template-columns: 220px 1fr;
-    gap: var(--s5);
-    padding-top: var(--s5);
+    padding-top: var(--s4);
     border-top: 1px solid var(--border);
   }
 
   .about {
-    display: grid;
-    align-content: start;
-    gap: var(--s1);
+    display: flex;
+    align-items: baseline;
+    gap: var(--s3);
+    margin-bottom: var(--s2);
   }
 
-  .fields {
-    display: grid;
-    gap: var(--s5);
-    max-width: 520px;
+  .about h2 {
+    font-size: 16px;
   }
 
+  .about .help {
+    color: var(--text-faint);
+  }
+
+  .fields,
   .group {
     display: grid;
-    gap: var(--s3);
+    gap: var(--s1);
   }
 
   .override {
@@ -298,9 +300,19 @@
     font-size: 12px;
   }
 
+  /* A label on the left, its control on the right; anything after that
+     (help, warnings, extra inputs) takes a full row below. */
   .field {
     display: grid;
-    gap: var(--s1);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--s5);
+    row-gap: var(--s1);
+    min-height: 36px;
+  }
+
+  .field > :nth-child(n + 3) {
+    grid-column: 1 / -1;
   }
 
   .field > span,
@@ -371,10 +383,4 @@
     font-size: 12px;
   }
 
-  @media (max-width: 900px) {
-    section {
-      grid-template-columns: 1fr;
-      gap: var(--s3);
-    }
-  }
 </style>

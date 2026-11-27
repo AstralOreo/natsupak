@@ -47,10 +47,21 @@ pub async fn pack_install(
 ) -> CmdResult<ImportReport> {
     let data = state.data()?;
     let mr = Modrinth::new(state.dl());
-    run_task(&app, &state, String::new(), format!("Installing {title}"), "modpack", move |progress| async move {
-        mrpack::install_version(&mr, &data, &version_id, Some(&title), Some(progress)).await
+    let report = run_task(&app, &state, String::new(), format!("Installing {title}"), "modpack", {
+        let (mr, data) = (mr.clone(), data.clone());
+        move |progress| async move { mrpack::install_version(&mr, &data, &version_id, Some(&title), Some(progress)).await }
     })
-    .await
+    .await?;
+    // The pack's icon from its Modrinth page (best effort: the pack works without it).
+    if let Ok(mut inst) = Instance::load(&data, &report.instance_id)
+        && let Some(pid) = inst.config.source.as_ref().and_then(|s| s.project_id.clone())
+        && let Ok(project) = mr.project(&pid).await
+        && let Some(url) = project.icon_url
+        && let Ok(bytes) = mr.downloader().get_bytes(&url).await
+    {
+        let _ = crate::icons::set_icon_from_bytes(&data, &mut inst, &bytes, &project.slug);
+    }
+    Ok(report)
 }
 
 #[derive(Serialize)]

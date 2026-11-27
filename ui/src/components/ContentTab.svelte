@@ -125,7 +125,7 @@
       {#each shown as f (f.path)}
         <div class="row" role="row">
           <span class="name" role="cell">
-            <span class="icon"><meta.icon size={18} strokeWidth={1.6} /></span>
+            <span class="thumb"><meta.icon size={18} strokeWidth={1.6} /></span>
             <span class="text" title={f.name}>{f.name}</span>
           </span>
           <span class="c-date dim" role="cell">{ago(secs(f))}</span>
@@ -216,7 +216,7 @@
     min-width: 0;
   }
 
-  .icon {
+  .thumb {
     flex: none;
     display: grid;
     place-items: center;

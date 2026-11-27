@@ -3,9 +3,11 @@
 //! suffix (spec §5).
 
 use std::{
+    collections::HashMap,
     fs::File,
     io::{Cursor, Read},
     path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex},
 };
 
 use base64::Engine;
@@ -45,7 +47,7 @@ pub struct ModsDto {
     mods: Vec<ModEntry>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Meta {
     name: Option<String>,
     version: Option<String>,
@@ -103,11 +105,40 @@ pub fn set_mod_enabled(state: State<'_, AppState>, id: String, file: String, ena
     Ok(to_name)
 }
 
-fn read_mods(dir: &Path) -> Vec<ModEntry> {
+/// What was read from a jar, kept per file so reopening an instance does not
+/// unzip every mod again. Keyed by the file's path without `.disabled`, size
+/// and modification time, so edits and replacements are noticed.
+#[derive(Clone)]
+struct Parsed {
+    meta: Meta,
+    icon: Option<String>,
+}
+
+type CacheKey = (String, u64, u64);
+
+static JAR_CACHE: LazyLock<Mutex<HashMap<CacheKey, Arc<Parsed>>>> = LazyLock::new(Default::default);
+
+fn millis(md: &std::fs::Metadata) -> u64 {
+    md.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Reads the mods folder. Jars not seen before are parsed on all cores.
+pub(crate) fn read_mods(dir: &Path) -> Vec<ModEntry> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut out: Vec<ModEntry> = rd
+    struct Found {
+        file: String,
+        path: PathBuf,
+        size: u64,
+        modified: u64,
+        key: CacheKey,
+    }
+    let found: Vec<Found> = rd
         .filter_map(|e| e.ok())
         .filter_map(|e| {
             let file = e.file_name().to_string_lossy().into_owned();
@@ -116,26 +147,62 @@ fn read_mods(dir: &Path) -> Vec<ModEntry> {
                 return None;
             }
             let path = e.path();
-            let (meta, icon) = read_jar(&path).unwrap_or_default();
             let base = file.strip_suffix(DISABLED).unwrap_or(&file);
+            let key = (dir.join(base).to_string_lossy().into_owned(), md.len(), millis(&md));
+            Some(Found {
+                size: md.len(),
+                modified: key.2,
+                file,
+                path,
+                key,
+            })
+        })
+        .collect();
+
+    let missing: Vec<&Found> = {
+        let cache = JAR_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        found.iter().filter(|f| !cache.contains_key(&f.key)).collect()
+    };
+    if !missing.is_empty() {
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(missing.len());
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..threads {
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(f) = missing.get(i) else { break };
+                        let (meta, icon) = read_jar(&f.path).unwrap_or_default();
+                        JAR_CACHE
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(f.key.clone(), Arc::new(Parsed { meta, icon }));
+                    }
+                });
+            }
+        });
+    }
+
+    let cache = JAR_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out: Vec<ModEntry> = found
+        .into_iter()
+        .filter_map(|f| {
+            let parsed = cache.get(&f.key)?.as_ref().clone();
+            let base = f.file.strip_suffix(DISABLED).unwrap_or(&f.file);
             let stem = &base[..base.len() - 4];
+            let Parsed { meta, icon } = parsed;
             Some(ModEntry {
-                enabled: !file.ends_with(DISABLED),
+                enabled: !f.file.ends_with(DISABLED),
                 name: meta.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| stem.to_owned()),
                 version: meta.version,
                 authors: meta.authors,
                 description: meta.description,
                 loader: meta.loader,
                 icon,
-                size: md.len(),
-                modified: md
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0),
-                path: path.to_string_lossy().into_owned(),
-                file,
+                size: f.size,
+                modified: f.modified,
+                path: f.path.to_string_lossy().into_owned(),
+                file: f.file,
             })
         })
         .collect();

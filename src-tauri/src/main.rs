@@ -42,6 +42,15 @@ fn main() {
             if let Some(dir) = &data_dir {
                 app.asset_protocol_scope().allow_directory(dir, true)?;
             }
+            // Read every instance's mods in the background so their lists open instantly.
+            if let Some(dir) = &data_dir {
+                let data = natsu_core::paths::DataDir::new(dir.clone());
+                std::thread::spawn(move || {
+                    for inst in natsu_core::instance::Instance::list(&data).unwrap_or_default() {
+                        mods::read_mods(&inst.game_dir().join("mods"));
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
