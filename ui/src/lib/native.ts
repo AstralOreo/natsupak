@@ -27,7 +27,22 @@ function tabAllowed(t: EventTarget | null): boolean {
   return editable(t) || (t instanceof HTMLElement && !!t.closest("dialog[open]"));
 }
 
+/** Where text may be selected: fields and `.selectable` areas (mod names, logs). */
+function selectableNode(n: Node | null): boolean {
+  const el = n instanceof Element ? n : n?.parentElement;
+  return !!el && (editable(el) || el instanceof HTMLInputElement || !!el.closest(".selectable, input, textarea"));
+}
+
 export function installNativeFeel() {
+  // CSS user-select does not stop every path (a modifier key such as Super, caret
+  // browsing, shift+arrows); refuse and clear any selection outside those areas.
+  document.addEventListener("selectstart", (e) => {
+    if (!selectableNode(e.target as Node)) e.preventDefault();
+  });
+  document.addEventListener("selectionchange", () => {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && !selectableNode(sel.anchorNode)) sel.removeAllRanges();
+  });
   // Tabbing into a text field selects all of its text; put the caret at the end instead.
   let tabbed = false;
   document.addEventListener("focusin", (e) => {
