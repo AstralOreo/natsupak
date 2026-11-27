@@ -7,6 +7,7 @@
   import { app } from "../lib/store.svelte";
   import { theme } from "../lib/theme.svelte";
   import type { GameDefaults, GameOptions, ThemeMode } from "../lib/types";
+  import Slider from "../components/Slider.svelte";
   import GameSettings from "../components/GameSettings.svelte";
   import GameOptionsEditor from "../components/GameOptionsEditor.svelte";
   import { fromForm, toForm, type GameForm } from "../lib/gamesettings";
@@ -175,6 +176,20 @@
           <span class="help">{m.help}</span>
         </button>
       {/each}
+    </div>
+    <div class="set-row opacity">
+      <span class="name">
+        Window opacity
+        <span class="sub">Lower it to let your desktop show through the background (needs a compositor).</span>
+      </span>
+      <Slider
+        label="Window opacity"
+        min={40}
+        max={100}
+        step={10}
+        format={(v) => `${v}%`}
+        bind:value={() => theme.opacity, (v) => theme.setOpacity(v)}
+      />
     </div>
     {#if theme.mode === "system"}
       {#if theme.followsGtk}
@@ -390,6 +405,10 @@
   .help {
     color: var(--text-dim);
     font-size: 12px;
+  }
+
+  .opacity {
+    margin-top: var(--s3);
   }
 
   .note {

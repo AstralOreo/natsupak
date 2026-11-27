@@ -34,7 +34,7 @@
     min-height: 56px;
     padding: 0 var(--s5);
     border-bottom: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--bg-fill);
   }
 
   .tabs {

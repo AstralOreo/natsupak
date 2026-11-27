@@ -1,6 +1,7 @@
 <script lang="ts">
   import Rail from "./components/Rail.svelte";
   import DeleteDialog from "./components/DeleteDialog.svelte";
+  import InstanceContextMenu from "./components/InstanceContextMenu.svelte";
   import Toasts from "./components/Toasts.svelte";
   import { app } from "./lib/store.svelte";
   import Accounts from "./views/Accounts.svelte";
@@ -44,6 +45,7 @@
     </main>
   </div>
 {/if}
+<InstanceContextMenu />
 <DeleteDialog />
 <Toasts />
 
@@ -62,6 +64,6 @@
 
   .boot {
     height: 100%;
-    background: var(--bg);
+    background: var(--bg-fill);
   }
 </style>

@@ -65,7 +65,7 @@
     gap: var(--s1);
     width: 64px;
     padding: var(--s3) 0;
-    background: var(--rail);
+    background: var(--rail-fill);
   }
 
   .logo {

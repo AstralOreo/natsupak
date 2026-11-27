@@ -160,7 +160,7 @@
     isolation: isolate;
     overflow: hidden;
     padding: var(--s3) var(--s5) var(--s5);
-    background: linear-gradient(120deg, color-mix(in srgb, hsl(var(--h) 45% 45%) 30%, var(--bg)), var(--bg) 70%);
+    background: linear-gradient(120deg, color-mix(in srgb, hsl(var(--h) 45% 45%) 30%, var(--bg-fill)), var(--bg-fill) 70%);
   }
 
   .backdrop {
@@ -178,7 +178,7 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: linear-gradient(180deg, transparent 0%, var(--bg) 100%);
+    background: linear-gradient(180deg, transparent 0%, var(--bg-fill) 100%);
   }
 
   .back {

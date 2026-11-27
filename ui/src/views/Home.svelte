@@ -28,7 +28,13 @@
     </div>
   {:else}
     {#if last}
-      <section class="hero" aria-label="Last played" style:--h={hue(last.id)}>
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <section
+        class="hero"
+        aria-label="Last played"
+        style:--h={hue(last.id)}
+        oncontextmenu={(e) => (e.preventDefault(), app.openInstanceMenu(e, last))}
+      >
         <InstanceIcon inst={last} size={88} />
         <div class="hero-text">
           <p class="dim">Last played {ago(last.config.last_played).toLowerCase()}</p>
@@ -48,7 +54,7 @@
       <section>
         <h2>Running now</h2>
         <div class="grid">
-          {#each running as inst (inst.id)}<InstanceCard {inst} />{/each}
+          {#each running as inst (inst.id)}<InstanceCard {inst} oncontext={(e, i) => app.openInstanceMenu(e, i)} />{/each}
         </div>
       </section>
     {/if}
@@ -62,7 +68,7 @@
       </div>
       <div class="grid">
         {#each others.length ? others : app.instances.slice(0, 8) as inst (inst.id)}
-          <InstanceCard {inst} />
+          <InstanceCard {inst} oncontext={(e, i) => app.openInstanceMenu(e, i)} />
         {/each}
       </div>
     </section>

@@ -69,6 +69,8 @@ class AppStore {
   /** Per-instance console, replaced (not mutated) on each batch. */
   logs = $state.raw<Record<string, LogEntry[]>>({});
   toasts = $state<Toast[]>([]);
+  /** The instance right-click menu, when open (see InstanceContextMenu). */
+  instanceMenu = $state<{ x: number; y: number; inst: Instance } | null>(null);
   /** An instance waiting for the delete confirmation dialog. */
   deleteRequest = $state<{ inst: Instance; resolve: (ok: boolean) => void } | null>(null);
 
@@ -123,6 +125,10 @@ class AppStore {
 
   taskFor(instanceId: string): Task | undefined {
     return this.tasks.find((t) => t.instance_id === instanceId && !t.finished);
+  }
+
+  openInstanceMenu(e: MouseEvent, inst: Instance) {
+    this.instanceMenu = { x: e.clientX, y: e.clientY, inst };
   }
 
   go(route: Route) {

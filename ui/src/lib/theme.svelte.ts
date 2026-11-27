@@ -76,6 +76,8 @@ const media = window.matchMedia("(prefers-color-scheme: light)");
 class ThemeStore {
   mode = $state<ThemeMode>("natsupak");
   system = $state<SystemTheme | null>(null);
+  /** Window opacity in percent (levels of 10, 40–100), kept in localStorage. */
+  opacity = $state(Math.min(100, Math.max(40, Number(localStorage.getItem("ui.opacity")) || 100)));
 
   /** Sets the scheme right away (no flash), then loads and follows the theme. */
   async init() {
@@ -101,6 +103,12 @@ class ThemeStore {
     await api.setThemeMode(mode);
   }
 
+  setOpacity(percent: number) {
+    this.opacity = Math.min(100, Math.max(40, Math.round(percent / 10) * 10));
+    localStorage.setItem("ui.opacity", String(this.opacity));
+    this.apply();
+  }
+
   /** True when the GTK theme provides at least the base colors. */
   get followsGtk(): boolean {
     return this.mode === "system" && !!this.system?.bg && !!this.system?.fg;
@@ -108,6 +116,7 @@ class ThemeStore {
 
   apply() {
     const root = document.documentElement;
+    root.style.setProperty("--alpha", `${this.opacity}%`);
     for (const k of VARS) root.style.removeProperty(k);
     if (this.mode === "dark" || this.mode === "light") {
       root.dataset.scheme = this.mode;

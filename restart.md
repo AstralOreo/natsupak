@@ -17,6 +17,8 @@
 - Delete instance uses an in-app dialog (`DeleteDialog.svelte`, driven by `app.deleteRequest`) instead of the system prompt; every `Modal` now has a close X. No backup checkbox: there is no backup feature.
 - Dropdowns: all 11 native `<select>`s are now the themed `Select.svelte` (popup with checkmark on the current option, hover highlight, dividers, flips upwards near the window bottom, arrow/Enter/Escape/type-to-jump). Override its look from a parent with `:global(.select)`.
 - Image choosing: `IconPicker` is now a button (current image + "Change image…") opening `IconGallery` (upload tile first, then the library; Back/Choose; "Use the letter"; drag-and-drop; a path field for pasting, since the native file dialog cannot be changed). Added the missing `dialog:allow-save` capability (needed by Create logs.zip).
+- Window opacity: Settings → Appearance slider (40–100 % in steps of 10, kept in localStorage `ui.opacity`). The window is `transparent: true`; `--alpha`/`--bg-fill`/`--rail-fill` in `app.css` fade the page background, rail, headers; cards stay opaque. Needs a compositor.
+- The instance right-click menu is one global component (`InstanceContextMenu.svelte`, `app.openInstanceMenu(e, inst)`), now also on Home (cards and the last-played banner).
 - **Next:** the user looks at the pages (Settings, Instance settings, Project, Mods tab, Browse, Home, Downloads, Accounts) and lists what still looks like a web page; fix from there.
 
 ## M7 packaging done (2026-11-27)

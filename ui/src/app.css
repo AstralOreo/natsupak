@@ -19,6 +19,11 @@
 /* Thin dividers between rows and items (the user chose to keep them). Set --sep to 0px to turn them all off. */
 :root {
   --sep: 1px;
+  /* Window opacity (Settings → Appearance): how much of the background and
+     rail colors show; the rest lets the desktop through. */
+  --alpha: 100%;
+  --bg-fill: color-mix(in srgb, var(--bg) var(--alpha), transparent);
+  --rail-fill: color-mix(in srgb, var(--rail) var(--alpha), transparent);
 }
 
 :root {
@@ -63,7 +68,7 @@
   font-size: 13px;
   line-height: 1.45;
   color: var(--text);
-  background: var(--bg);
+  background: var(--bg-fill);
   -webkit-font-smoothing: antialiased;
 }
 
