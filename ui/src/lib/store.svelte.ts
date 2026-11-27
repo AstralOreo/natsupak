@@ -13,7 +13,15 @@ import type {
   TaskProgress,
 } from "./types";
 
-export type View = "home" | "instances" | "browse" | "downloads" | "accounts" | "settings" | "instance";
+export type View =
+  | "home"
+  | "instances"
+  | "browse"
+  | "project"
+  | "downloads"
+  | "accounts"
+  | "settings"
+  | "instance";
 export type InstanceTab =
   | "mods"
   | "resourcepacks"

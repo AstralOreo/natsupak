@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "NatsuLauncher",
+  "productName": "Natsupak",
   "version": "0.1.0",
-  "identifier": "dev.natsu.launcher",
+  "identifier": "dev.natsupak.app",
   "build": {
     "frontendDist": "../ui/dist",
     "devUrl": "http://localhost:1420",
@@ -13,14 +13,14 @@
     "windows": [
       {
         "label": "main",
-        "title": "NatsuLauncher",
+        "title": "Natsupak",
         "width": 1240,
         "height": 800
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: https://textures.minecraft.net; style-src 'self' 'unsafe-inline'",
-      "devCsp": "default-src 'self' ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420; img-src 'self' asset: http://asset.localhost data: https://textures.minecraft.net; style-src 'self' 'unsafe-inline'",
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: https:; style-src 'self' 'unsafe-inline'",
+      "devCsp": "default-src 'self' ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420; img-src 'self' asset: http://asset.localhost data: https:; style-src 'self' 'unsafe-inline'",
       "assetProtocol": { "enable": true, "scope": [] }
     }
   },

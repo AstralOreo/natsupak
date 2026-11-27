@@ -1,5 +1,5 @@
 {
-  "name": "natsu-launcher-ui",
+  "name": "natsupak-ui",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -12,7 +12,9 @@
   "dependencies": {
     "@lucide/svelte": "^1.82.0",
     "@tauri-apps/api": "^2.12.5",
-    "@tauri-apps/plugin-dialog": "^2.8.4"
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "dompurify": "^3.5.0",
+    "marked": "^18.3.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",

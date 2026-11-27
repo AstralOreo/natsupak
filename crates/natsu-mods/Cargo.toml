@@ -1,0 +1,15 @@
+[package]
+name = "natsu-mods"
+description = "Modrinth client, dependency resolution, content install/update with a shared cache"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+natsu-core.workspace = true
+natsu-download.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

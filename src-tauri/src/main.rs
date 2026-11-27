@@ -1,10 +1,11 @@
-//! NatsuLauncher desktop app: thin Tauri commands over natsu-core/natsu-auth.
+//! Natsupak desktop app: thin Tauri commands over natsu-core/natsu-auth.
 
 mod accounts;
 mod icons;
 mod instances;
 mod launch;
 mod loaders;
+mod modrinth;
 mod mods;
 mod settings;
 mod state;
@@ -25,7 +26,7 @@ fn main() {
     }
 
     let config = Config::load().unwrap_or_else(|e| {
-        eprintln!("natsu-launcher: {e}; using default settings");
+        eprintln!("natsupak: {e}; using default settings");
         Config::default()
     });
     let data_dir = config.data_dir.clone();
@@ -65,6 +66,15 @@ fn main() {
             instances::list_content,
             mods::list_mods,
             mods::set_mod_enabled,
+            modrinth::modrinth_search,
+            modrinth::modrinth_project,
+            modrinth::modrinth_versions,
+            modrinth::modrinth_categories,
+            modrinth::content_list,
+            modrinth::content_updates,
+            modrinth::content_install,
+            modrinth::content_remove,
+            modrinth::content_set_pinned,
             launch::launch_instance,
             launch::stop_instance,
             launch::cancel_task,
@@ -78,5 +88,5 @@ fn main() {
             theme::set_theme_mode,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running NatsuLauncher");
+        .expect("error while running Natsupak");
 }

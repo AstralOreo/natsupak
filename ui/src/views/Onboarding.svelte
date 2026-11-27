@@ -10,7 +10,7 @@
   api.defaultDataDir().then((p) => (path ||= p));
 
   async function browse() {
-    const picked = await open({ directory: true, title: "Choose a folder for NatsuLauncher", defaultPath: path || undefined });
+    const picked = await open({ directory: true, title: "Choose a folder for Natsupak", defaultPath: path || undefined });
     if (typeof picked === "string") path = picked;
   }
 
@@ -34,7 +34,7 @@
     <img src="/icon.png" alt="" width="72" height="72" />
     <h1>Choose where your games live</h1>
     <p class="dim">
-      NatsuLauncher keeps instances, Minecraft versions, Java runtimes and downloads in one folder. Plan for a few
+      Natsupak keeps instances, Minecraft versions, Java runtimes and downloads in one folder. Plan for a few
       gigabytes. You can change it later in Settings.
     </p>
     <div class="row">

@@ -2,6 +2,7 @@
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { Earth, FolderOpen, Image, Palette, RefreshCw, Search, Sparkles } from "@lucide/svelte";
   import { openFolder } from "../lib/actions";
+  import { browse } from "../lib/browse.svelte";
   import { api, message } from "../lib/api";
   import { ago, bytes } from "../lib/format";
   import type { Content, FileEntry, Instance } from "../lib/types";
@@ -86,6 +87,14 @@
     <span class="grow"></span>
     <button class="btn ghost icon" title="Refresh" aria-label="Refresh" onclick={load}><RefreshCw size={15} /></button>
     <button class="btn" disabled={!dir} onclick={() => openFolder(dir)}><FolderOpen size={15} /> Open folder</button>
+    {#if kind === "resourcepacks" || kind === "shaders"}
+      <button
+        class="btn primary"
+        onclick={() => browse.openFor(inst.id, kind === "resourcepacks" ? "resourcepack" : "shader")}
+      >
+        <Search size={15} /> Find more on Modrinth
+      </button>
+    {/if}
   </div>
 
   {#if error}

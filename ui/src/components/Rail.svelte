@@ -10,12 +10,14 @@
     { view: "downloads", label: "Downloads", icon: Download },
   ];
 
-  let current = $derived(app.route.view === "instance" ? "instances" : app.route.view);
+  let current = $derived(
+    app.route.view === "instance" ? "instances" : app.route.view === "project" ? "browse" : app.route.view,
+  );
   let busy = $derived(app.activeTasks.length);
 </script>
 
 <nav class="rail" aria-label="Main">
-  <img class="logo" src="/icon.png" alt="NatsuLauncher" draggable="false" />
+  <img class="logo" src="/icon.png" alt="Natsupak" draggable="false" />
 
   {#each items as item (item.view)}
     <button

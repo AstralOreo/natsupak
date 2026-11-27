@@ -1,10 +1,22 @@
+<script lang="ts" module>
+  import type { ContentUpdate } from "../lib/types";
+
+  // Update results per instance for this session (checked once on open).
+  const updateCache = new Map<string, ContentUpdate[]>();
+</script>
+
 <script lang="ts">
-  import { Ellipsis, FolderOpen, Package, Plus, RefreshCw, Search } from "@lucide/svelte";
+  import { ArrowUp, Ellipsis, FolderOpen, LoaderCircle, Package, Pin, Plus, RefreshCw, Search } from "@lucide/svelte";
+  import { ask } from "@tauri-apps/plugin-dialog";
+  import { untrack } from "svelte";
+  import { browse } from "../lib/browse.svelte";
+  import Markdown from "./Markdown.svelte";
+  import Modal from "./Modal.svelte";
   import { openFolder } from "../lib/actions";
   import { api, message } from "../lib/api";
   import { bytes, loaderLabel, loaderNames } from "../lib/format";
   import { app } from "../lib/store.svelte";
-  import type { Instance, ModEntry, ModsList } from "../lib/types";
+  import type { InstalledContent, Instance, ModEntry, ModsList } from "../lib/types";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
 
   let { inst }: { inst: Instance } = $props();
@@ -18,8 +30,104 @@
   let selected = $state<Set<string>>(new Set());
   let pending = $state<Set<string>>(new Set());
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /** Modrinth identity and pin per file name. */
+  let tracked = $state<Record<string, InstalledContent>>({});
+  // The tab is re-created per instance ({#key inst.id}), so reading it once is right.
+  let updates = $state<Record<string, ContentUpdate>>(
+    untrack(() => Object.fromEntries((updateCache.get(inst.id) ?? []).map((u) => [u.file, u]))),
+  );
+  let checking = $state(false);
+  let updating = $state<Record<string, boolean>>({});
+  let changelog = $state<ContentUpdate | null>(null);
+
+  async function loadTracked() {
+    try {
+      const all = await api.contentList(inst.id);
+      tracked = Object.fromEntries(all.filter((c) => c.folder === "mods").map((c) => [c.file, c]));
+    } catch {
+      /* offline: identities stay unknown */
+    }
+  }
+
+  async function checkUpdates(quiet = false) {
+    checking = true;
+    try {
+      const found = (await api.contentUpdates(inst.id)).filter((u) => u.folder === "mods");
+      updateCache.set(inst.id, found);
+      updates = Object.fromEntries(found.map((u) => [u.file, u]));
+      if (!quiet) app.info(found.length ? `${found.length} update${found.length === 1 ? "" : "s"} available` : "All mods are up to date");
+    } catch (e) {
+      if (!quiet) app.error(message(e));
+    } finally {
+      checking = false;
+    }
+  }
+  untrack(() => {
+    if (inst.config.loader && !updateCache.has(inst.id)) checkUpdates(true);
+  });
+
+  async function update(list_: ContentUpdate[]) {
+    if (list_.length === 0) return;
+    const marks = Object.fromEntries(list_.map((u) => [u.file, true]));
+    updating = { ...updating, ...marks };
+    try {
+      const title = list_.length === 1 ? `Updating ${list_[0].title}` : `Updating ${list_.length} mods in ${inst.config.name}`;
+      const report = await api.contentInstall(
+        inst.id,
+        list_.map((u) => ({ project_id: u.project_id, version_id: u.latest.id })),
+        title,
+      );
+      const done = report.installed.filter((i) => !i.dependency);
+      app.info(
+        done.length === 1
+          ? `Updated ${done[0].title} to ${done[0].version_number}`
+          : `Updated ${done.length} mods${report.installed.length > done.length ? " and added new dependencies" : ""}`,
+      );
+      const left = (updateCache.get(inst.id) ?? []).filter((u) => !marks[u.file]);
+      updateCache.set(inst.id, left);
+      updates = Object.fromEntries(left.map((u) => [u.file, u]));
+      await load();
+    } catch (e) {
+      if (message(e) !== "Cancelled") app.error(message(e));
+    } finally {
+      updating = Object.fromEntries(Object.entries(updating).filter(([f]) => !marks[f]));
+    }
+  }
+
+  async function setPinned(m: ModEntry, pinned: boolean) {
+    try {
+      await api.contentSetPinned(inst.id, "mods", m.file, pinned);
+      if (pinned && updates[m.file]) {
+        const left = (updateCache.get(inst.id) ?? []).filter((u) => u.file !== m.file);
+        updateCache.set(inst.id, left);
+        updates = Object.fromEntries(left.map((u) => [u.file, u]));
+      }
+      await loadTracked();
+    } catch (e) {
+      app.error(message(e));
+    }
+  }
+
+  async function remove(m: ModEntry) {
+    const ok = await ask(`Delete ${m.file} from ${inst.config.name}? Mods that depend on it may stop working.`, {
+      title: `Remove ${m.name}?`,
+      kind: "warning",
+      okLabel: "Remove",
+      cancelLabel: "Keep",
+    });
+    if (!ok) return;
+    try {
+      await api.contentRemove(inst.id, "mods", m.file);
+      await load();
+    } catch (e) {
+      app.error(message(e));
+    }
+  }
+
+  let updateList = $derived(Object.values(updates));
 
   async function load() {
+    loadTracked();
     try {
       list = await api.listMods(inst.id);
       error = null;
@@ -105,8 +213,27 @@
       x: r.right - 200,
       y: r.bottom + 4,
       items: [
+        ...(updates[m.file]
+          ? [
+              { label: `Update to ${updates[m.file].latest.version_number}`, run: () => update([updates[m.file]]) },
+              { label: "What's new", run: () => (changelog = updates[m.file]) },
+            ]
+          : []),
         { label: m.enabled ? "Disable" : "Enable", run: () => setEnabled([m], !m.enabled) },
+        ...(tracked[m.file]?.project_id
+          ? [
+              {
+                label: tracked[m.file].pinned ? "Allow updates" : "Pin this version",
+                run: () => setPinned(m, !tracked[m.file].pinned),
+              },
+              {
+                label: "Open project page",
+                run: () => app.go({ view: "project", id: tracked[m.file].project_id! }),
+              },
+            ]
+          : []),
         { label: "Show in folder", run: () => list && openFolder(list.dir) },
+        { label: "Remove…", danger: true, run: () => remove(m) },
       ],
     };
   }
@@ -129,8 +256,16 @@
     <span class="grow"></span>
     <button class="btn ghost icon" title="Refresh" aria-label="Refresh" onclick={load}><RefreshCw size={15} /></button>
     <button class="btn ghost" onclick={() => list && openFolder(list.dir)}><FolderOpen size={15} /> Open folder</button>
-    <button class="btn" disabled title="Update checks arrive with Modrinth support">Check for updates</button>
-    <button class="btn primary" onclick={() => app.go({ view: "browse" })}><Plus size={15} /> Add More Content</button>
+    {#if updateList.length > 0}
+      <button class="btn update" disabled={checking || Object.keys(updating).length > 0} onclick={() => update(updateList)}>
+        <ArrowUp size={15} /> Update all ({updateList.length})
+      </button>
+    {:else}
+      <button class="btn" disabled={checking || !inst.config.loader} onclick={() => checkUpdates()}>
+        {#if checking}<LoaderCircle size={15} class="spin" /> Checking…{:else}Check for updates{/if}
+      </button>
+    {/if}
+    <button class="btn primary" onclick={() => browse.openFor(inst.id, "mod")}><Plus size={15} /> Add More Content</button>
   </div>
 
   {#if error}
@@ -141,8 +276,8 @@
       <h2>No mods installed</h2>
       {#if inst.config.loader}
         <p>
-          Drop {loaderLabel(inst.config, false)} mods (.jar files) into the mods folder and they show up here. Installing
-          from Modrinth comes with the mod browser.
+          Find {loaderLabel(inst.config, false)} mods on Modrinth with Add More Content, or drop .jar files into the
+          mods folder.
         </p>
       {:else}
         <p>This is a vanilla instance. Pick a mod loader such as Fabric or NeoForge in its settings to use mods.</p>
@@ -205,7 +340,23 @@
               <span class="file faint" title={m.file}>{m.file}</span>
             </span>
           </span>
-          <span class="c-version dim" role="cell" title={m.version ?? ""}>{m.version ?? "—"}</span>
+          <span class="c-version dim" role="cell" title={m.version ?? ""}>
+            <span class="vtext">{m.version ?? tracked[m.file]?.version_number ?? "—"}</span>
+            {#if updates[m.file]}
+              {@const u = updates[m.file]}
+              <button
+                class="upd"
+                disabled={updating[m.file]}
+                title="Update to {u.latest.version_number}"
+                onclick={() => update([u])}
+              >
+                {#if updating[m.file]}<LoaderCircle size={12} class="spin" />{:else}<ArrowUp size={12} />{/if}
+                {u.latest.version_number}
+              </button>
+            {:else if tracked[m.file]?.pinned}
+              <span class="pinned" title="Pinned: excluded from updates"><Pin size={11} /> pinned</span>
+            {/if}
+          </span>
           <span class="c-size dim num" role="cell">{bytes(m.size)}</span>
           <span role="cell">
             <input
@@ -237,6 +388,24 @@
 {#if menu}
   <ContextMenu {...menu} onclose={() => (menu = null)} />
 {/if}
+
+<Modal open={!!changelog} onclose={() => (changelog = null)} title={changelog ? `${changelog.title} ${changelog.latest.version_number}` : ""} width={640}>
+  {#if changelog}
+    <p class="dim">Installed: {changelog.current ?? "unknown"}</p>
+    {#if changelog.latest.changelog?.trim()}
+      <div class="log"><Markdown text={changelog.latest.changelog} /></div>
+    {:else}
+      <p class="faint">No changelog for this version.</p>
+    {/if}
+  {/if}
+  {#snippet footer()}
+    <button class="btn" onclick={() => (changelog = null)}>Close</button>
+    {#if changelog}
+      {@const u = changelog}
+      <button class="btn primary" onclick={() => ((changelog = null), update([u]))}><ArrowUp size={15} /> Update</button>
+    {/if}
+  {/snippet}
+</Modal>
 
 <style>
   .mods {
@@ -392,10 +561,66 @@
   }
 
   .c-version {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .vtext {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+  }
+
+  .upd {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 100%;
+    height: 20px;
+    padding: 0 var(--s2);
+    border: 0;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .pinned {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--text-faint);
+    font-size: 11px;
+  }
+
+  .btn.update {
+    border: 0;
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+
+  .log {
+    max-height: 55vh;
+    overflow: auto;
+  }
+
+  .mods :global(.spin) {
+    animation: spin 1s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .c-size {

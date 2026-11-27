@@ -9,6 +9,7 @@
   import InstanceDetail from "./views/InstanceDetail.svelte";
   import Instances from "./views/Instances.svelte";
   import Onboarding from "./views/Onboarding.svelte";
+  import Project from "./views/Project.svelte";
   import Settings from "./views/Settings.svelte";
 
   app.init();
@@ -30,6 +31,8 @@
         <InstanceDetail />
       {:else if app.route.view === "browse"}
         <Browse />
+      {:else if app.route.view === "project"}
+        <Project />
       {:else if app.route.view === "downloads"}
         <Downloads />
       {:else if app.route.view === "accounts"}

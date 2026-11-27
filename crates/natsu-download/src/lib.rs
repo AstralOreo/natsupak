@@ -21,7 +21,7 @@ use serde::de::DeserializeOwned;
 use sha1::{Digest, Sha1};
 use tokio::io::AsyncWriteExt;
 
-pub const USER_AGENT: &str = concat!("NatsuLauncher/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str = concat!("Natsupak/", env!("CARGO_PKG_VERSION"));
 
 /// Minimum time between two progress callbacks (the final one is always sent).
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);

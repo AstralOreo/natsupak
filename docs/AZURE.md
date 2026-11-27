@@ -1,13 +1,13 @@
 # Azure app registration (Microsoft sign-in)
 
-NatsuLauncher signs in with **your own** Azure app. The app's client ID is
-not a secret and lives in `~/.config/natsu-launcher/config.toml`.
+Natsupak signs in with **your own** Azure app. The app's client ID is
+not a secret and lives in `~/.config/natsupak/config.toml`.
 
 ## 1. Register the app
 
 1. Open <https://entra.microsoft.com> (or the Azure portal) with any Microsoft
    account → **App registrations** → **New registration**.
-2. **Name:** anything, e.g. `NatsuLauncher`.
+2. **Name:** anything, e.g. `Natsupak`.
 3. **Supported account types:** *Personal Microsoft accounts only*.
 4. **Redirect URI:** leave empty. The launcher uses the device-code flow, which
    needs none.

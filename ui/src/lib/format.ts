@@ -55,6 +55,7 @@ export function duration(secs: number): string {
 export const stageLabel: Record<string, string> = {
   version: "Checking version",
   loader: "Installing mod loader",
+  content: "Downloading content",
   libraries: "Libraries",
   assets: "Assets",
   java: "Java runtime",
@@ -87,4 +88,18 @@ export function loaderLabel(c: { loader: Loader | null; minecraft_version: strin
   if (!c.loader) return "Vanilla";
   const name = loaderNames[c.loader.kind];
   return withVersion ? `${name} ${loaderShortVersion(c.loader, c.minecraft_version)}` : name;
+}
+
+const compactFmt = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+
+/** 1234567 → "1.2M". */
+export function compact(n: number): string {
+  return compactFmt.format(n);
+}
+
+/** Relative time for an ISO date string. */
+export function agoIso(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? "" : ago(Math.floor(t / 1000));
 }

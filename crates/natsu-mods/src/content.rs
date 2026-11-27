@@ -1,0 +1,752 @@
+//! Installed content of one instance: mods, resource packs and shader packs.
+//!
+//! `<instance>/content.json` remembers, per file, its SHA-1 (re-hashed only
+//! when size or mtime change), the Modrinth project/version it belongs to
+//! (from installs or a hash lookup) and whether updates are pinned. Files are
+//! stored once in `<data>/cache/content/<sha1>` and hard-linked into
+//! instances.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+};
+
+use natsu_core::{
+    Error, Result,
+    instance::{Instance, LoaderKind},
+    paths::DataDir,
+};
+use natsu_download::{DownloadItem, ProgressFn, sha1_file};
+use serde::{Deserialize, Serialize};
+
+use crate::modrinth::{DependencyType, Modrinth, ProjectType, Version};
+
+const LOCK_FILE: &str = "content.json";
+const DISABLED: &str = ".disabled";
+/// Extension of half-placed files; never listed as content.
+const TMP_EXT: &str = "natsu-tmp";
+
+/// The content folders and the project type each holds.
+pub const FOLDERS: [(&str, ProjectType); 3] = [
+    ("mods", ProjectType::Mod),
+    ("resourcepacks", ProjectType::ResourcePack),
+    ("shaderpacks", ProjectType::Shader),
+];
+
+/// What a piece of content must be compatible with.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub instance_dir: PathBuf,
+    pub game_dir: PathBuf,
+    pub minecraft: String,
+    pub loader: Option<LoaderKind>,
+}
+
+impl Target {
+    pub fn of(instance: &Instance) -> Self {
+        Self {
+            instance_dir: instance.dir.clone(),
+            game_dir: instance.game_dir(),
+            minecraft: instance.config.minecraft_version.clone(),
+            loader: instance.config.loader.as_ref().map(|l| l.kind),
+        }
+    }
+
+    /// Modrinth loader names whose mods run here, best match first.
+    /// Quilt runs Fabric mods; NeoForge for 1.20.1 runs Forge mods.
+    pub fn mod_loaders(&self) -> Vec<String> {
+        let v: &[&str] = match self.loader {
+            None => &[],
+            Some(LoaderKind::Fabric) => &["fabric"],
+            Some(LoaderKind::Quilt) => &["quilt", "fabric"],
+            Some(LoaderKind::Forge) => &["forge"],
+            Some(LoaderKind::NeoForge) if self.minecraft == "1.20.1" => &["neoforge", "forge"],
+            Some(LoaderKind::NeoForge) => &["neoforge"],
+        };
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Loader filter for a project type (only mods are loader-specific).
+    fn loaders_for(&self, kind: ProjectType) -> Vec<String> {
+        if kind == ProjectType::Mod { self.mod_loaders() } else { Vec::new() }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lock file
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LockEntry {
+    pub sha1: String,
+    pub size: u64,
+    pub mtime: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_number: Option<String>,
+    /// Asked Modrinth about this hash already (avoids repeat lookups).
+    #[serde(default)]
+    pub identified: bool,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Lock {
+    /// Key: `<folder>/<file name without .disabled>`.
+    #[serde(default)]
+    files: BTreeMap<String, LockEntry>,
+}
+
+fn io(path: &Path, source: std::io::Error) -> Error {
+    Error::Io {
+        path: path.to_owned(),
+        source,
+    }
+}
+
+impl Lock {
+    fn load(dir: &Path) -> Lock {
+        std::fs::read(dir.join(LOCK_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self, dir: &Path) -> Result<()> {
+        let path = dir.join(LOCK_FILE);
+        let tmp = dir.join(format!("{LOCK_FILE}.tmp"));
+        let text = serde_json::to_vec_pretty(self).expect("lock serializes");
+        std::fs::write(&tmp, text).map_err(|e| io(&tmp, e))?;
+        std::fs::rename(&tmp, &path).map_err(|e| io(&path, e))
+    }
+}
+
+fn base_name(file: &str) -> &str {
+    file.strip_suffix(DISABLED).unwrap_or(file)
+}
+
+fn mtime_ms(meta: &std::fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// One installed file as the UI sees it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Installed {
+    /// Actual file name (with `.disabled` when disabled).
+    pub file: String,
+    pub folder: &'static str,
+    pub kind: ProjectType,
+    pub enabled: bool,
+    pub sha1: String,
+    pub project_id: Option<String>,
+    pub version_id: Option<String>,
+    pub version_number: Option<String>,
+    pub pinned: bool,
+}
+
+/// Hashes what changed on disk and refreshes the lock (no network).
+fn scan_local(target: &Target, lock: &mut Lock) -> Vec<Installed> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for (folder, kind) in FOLDERS {
+        let Ok(rd) = std::fs::read_dir(target.game_dir.join(folder)) else { continue };
+        for e in rd.filter_map(|e| e.ok()) {
+            let file = e.file_name().to_string_lossy().into_owned();
+            let Ok(meta) = e.metadata() else { continue };
+            if !meta.is_file()
+                || file.starts_with('.')
+                || [".tmp", ".part", ".natsu-tmp"].iter().any(|x| file.ends_with(x))
+            {
+                continue;
+            }
+            let key = format!("{folder}/{}", base_name(&file));
+            let (size, mtime) = (meta.len(), mtime_ms(&meta));
+            let stale = lock.files.get(&key).is_none_or(|l| l.size != size || l.mtime != mtime);
+            if stale {
+                let Ok(sha1) = sha1_file(&e.path()) else { continue };
+                let entry = lock.files.entry(key.clone()).or_default();
+                if entry.sha1 != sha1 {
+                    let pinned = entry.pinned;
+                    *entry = LockEntry {
+                        sha1,
+                        pinned,
+                        ..Default::default()
+                    };
+                }
+                entry.size = size;
+                entry.mtime = mtime;
+            }
+            let l = &lock.files[&key];
+            seen.insert(key);
+            out.push(Installed {
+                enabled: !file.ends_with(DISABLED),
+                folder,
+                kind,
+                sha1: l.sha1.clone(),
+                project_id: l.project_id.clone(),
+                version_id: l.version_id.clone(),
+                version_number: l.version_number.clone(),
+                pinned: l.pinned,
+                file,
+            });
+        }
+    }
+    lock.files.retain(|k, _| seen.contains(k));
+    out
+}
+
+/// Lists installed content, identifying unknown files on Modrinth by hash
+/// (offline, unknown files simply stay unidentified).
+pub async fn scan(mr: &Modrinth, target: &Target) -> Result<Vec<Installed>> {
+    let t = target.clone();
+    let (mut items, mut lock) = tokio::task::spawn_blocking(move || {
+        let mut lock = Lock::load(&t.instance_dir);
+        (scan_local(&t, &mut lock), lock)
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?;
+
+    let unknown: Vec<String> = lock
+        .files
+        .values()
+        .filter(|l| !l.identified && l.project_id.is_none())
+        .map(|l| l.sha1.clone())
+        .collect();
+    if !unknown.is_empty()
+        && let Ok(found) = mr.versions_by_hash(&unknown).await
+    {
+        for l in lock.files.values_mut().filter(|l| unknown.contains(&l.sha1)) {
+            l.identified = true;
+            if let Some(v) = found.get(&l.sha1) {
+                l.project_id = Some(v.project_id.clone());
+                l.version_id = Some(v.id.clone());
+                l.version_number = Some(v.version_number.clone());
+            }
+        }
+        for i in &mut items {
+            if let Some(v) = found.get(&i.sha1) {
+                i.project_id = Some(v.project_id.clone());
+                i.version_id = Some(v.id.clone());
+                i.version_number = Some(v.version_number.clone());
+            }
+        }
+    }
+    lock.save(&target.instance_dir)?;
+    Ok(items)
+}
+
+// ---------------------------------------------------------------------------
+// Choosing versions
+
+fn type_rank(v: &Version) -> u8 {
+    match v.version_type.as_str() {
+        "release" => 0,
+        "beta" => 1,
+        _ => 2,
+    }
+}
+
+/// The best version of a project for `target`: compatible game version and
+/// loader, most stable channel, newest (the API lists newest first), and
+/// among equals the one for the preferred loader.
+pub fn pick_version<'a>(versions: &'a [Version], target: &Target, kind: ProjectType) -> Option<&'a Version> {
+    let loaders = target.loaders_for(kind);
+    let loader_rank = |v: &Version| {
+        loaders
+            .iter()
+            .position(|l| v.loaders.iter().any(|x| x == l))
+            .unwrap_or(usize::MAX)
+    };
+    versions
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.game_versions.iter().any(|g| *g == target.minecraft))
+        .filter(|(_, v)| loaders.is_empty() || loader_rank(v) != usize::MAX)
+        .filter(|(_, v)| v.primary_file().is_some())
+        .min_by_key(|(i, v)| (type_rank(v), *i, loader_rank(v)))
+        .map(|(_, v)| v)
+}
+
+// ---------------------------------------------------------------------------
+// Installing
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InstalledItem {
+    pub project_id: String,
+    pub title: String,
+    pub version_number: String,
+    pub file: String,
+    /// Pulled in as a dependency of the requested project.
+    pub dependency: bool,
+    /// Replaced an older version.
+    pub updated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct InstallReport {
+    pub installed: Vec<InstalledItem>,
+    /// Things the user should know (missing optional matches etc.).
+    pub notes: Vec<String>,
+}
+
+/// A request: a project, optionally pinned to a version.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Request {
+    pub project_id: String,
+    pub version_id: Option<String>,
+}
+
+fn cache_path(data: &DataDir, sha1: &str) -> PathBuf {
+    data.cache().join("content").join(&sha1[..2.min(sha1.len())]).join(sha1)
+}
+
+/// Hard-links (or copies) a cached file to `dest`, replacing what's there.
+fn place(src: &Path, dest: &Path) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
+    }
+    // Already a link to the cached file. (Renaming a link onto another link
+    // of the same file is a no-op, so this must be checked up front.)
+    if let (Ok(a), Ok(b)) = (std::fs::metadata(src), std::fs::metadata(dest))
+        && a.ino() == b.ino()
+        && a.dev() == b.dev()
+    {
+        return Ok(());
+    }
+    let tmp = dest.with_extension(TMP_EXT);
+    let _ = std::fs::remove_file(&tmp);
+    if std::fs::hard_link(src, &tmp).is_err() {
+        std::fs::copy(src, &tmp).map_err(|e| io(&tmp, e))?;
+    }
+    let res = std::fs::rename(&tmp, dest).map_err(|e| io(dest, e));
+    let _ = std::fs::remove_file(&tmp);
+    res
+}
+
+/// Installs projects (and their required dependencies) into `target`.
+/// Already-installed dependencies are kept; a requested project that is
+/// installed in another version is replaced, keeping its enabled state.
+pub async fn install(
+    mr: &Modrinth,
+    data: &DataDir,
+    target: &Target,
+    requests: &[Request],
+    progress: Option<ProgressFn>,
+) -> Result<InstallReport> {
+    let installed = scan(mr, target).await?;
+    let by_project: HashMap<&str, &Installed> = installed
+        .iter()
+        .filter_map(|i| Some((i.project_id.as_deref()?, i)))
+        .collect();
+
+    // Resolve the full set of versions to install.
+    let mut report = InstallReport::default();
+    let mut plan: Vec<(Version, ProjectType, bool)> = Vec::new();
+    let mut queue: VecDeque<(String, Option<String>, bool)> = requests
+        .iter()
+        .map(|r| (r.project_id.clone(), r.version_id.clone(), false))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut types: HashMap<String, ProjectType> = HashMap::new();
+    while let Some((project, version_id, dependency)) = queue.pop_front() {
+        // Dependencies (always ids) that are already present stay as they are.
+        if dependency && by_project.contains_key(project.as_str()) {
+            continue;
+        }
+        // Requests may use slugs; everything below works with ids.
+        let (project, kind) = match types.get(&project) {
+            Some(k) => (project, *k),
+            None => {
+                let p = mr.project(&project).await?;
+                types.insert(p.id.clone(), p.project_type);
+                (p.id, p.project_type)
+            }
+        };
+        if !seen.insert(project.clone()) {
+            continue;
+        }
+        if kind.folder().is_none() {
+            return Err(Error::Invalid(format!(
+                "This project is a {}. Only mods, resource packs and shaders can be installed into an instance.",
+                kind.as_str()
+            )));
+        }
+        if kind == ProjectType::Mod && target.loader.is_none() {
+            return Err(Error::Invalid(
+                "This instance is vanilla. Choose a mod loader in its settings to install mods.".into(),
+            ));
+        }
+        let version = match version_id {
+            Some(id) => mr.version(&id).await?,
+            None => {
+                let all = mr
+                    .versions(&project, &target.loaders_for(kind), &[target.minecraft.clone()])
+                    .await?;
+                match pick_version(&all, target, kind) {
+                    Some(v) => v.clone(),
+                    None if dependency => {
+                        report.notes.push(format!(
+                            "A required dependency ({project}) has no version for Minecraft {}; install it yourself.",
+                            target.minecraft
+                        ));
+                        continue;
+                    }
+                    None => {
+                        return Err(Error::Invalid(format!(
+                            "No version of this project supports Minecraft {}{}",
+                            target.minecraft,
+                            if kind == ProjectType::Mod {
+                                format!(" with {}", target.mod_loaders().join("/"))
+                            } else {
+                                String::new()
+                            }
+                        )));
+                    }
+                }
+            }
+        };
+        // Already installed with this exact file (or version): nothing to do.
+        if let Some(i) = by_project.get(project.as_str())
+            && (i.version_id.as_deref() == Some(version.id.as_str())
+                || version.primary_file().is_some_and(|f| f.hashes.sha1 == i.sha1))
+        {
+            report.notes.push(format!("{} is already installed", version.name));
+            continue;
+        }
+        for d in &version.dependencies {
+            match d.dependency_type {
+                DependencyType::Required => {
+                    if let Some(pid) = &d.project_id {
+                        queue.push_back((pid.clone(), d.version_id.clone(), true));
+                    } else if let Some(vid) = &d.version_id {
+                        let v = mr.version(vid).await?;
+                        queue.push_back((v.project_id, Some(v.id), true));
+                    }
+                }
+                DependencyType::Incompatible => {
+                    if let Some(pid) = &d.project_id
+                        && let Some(i) = by_project.get(pid.as_str())
+                    {
+                        return Err(Error::Invalid(format!(
+                            "{} is incompatible with {} which is installed. Remove it first.",
+                            version.name, i.file
+                        )));
+                    }
+                }
+                _ => {}
+            }
+        }
+        plan.push((version, kind, dependency));
+    }
+
+    // Download into the shared cache, then place into the instance.
+    let items: Vec<DownloadItem> = plan
+        .iter()
+        .filter_map(|(v, _, _)| v.primary_file())
+        .map(|f| {
+            DownloadItem::new(&f.url, cache_path(data, &f.hashes.sha1))
+                .sha1(Some(f.hashes.sha1.clone()))
+                .size((f.size > 0).then_some(f.size))
+        })
+        .collect();
+    mr.downloader().download_all(items, progress).await?;
+
+    let titles: HashMap<String, String> = mr
+        .projects(&plan.iter().map(|(v, _, _)| v.project_id.clone()).collect::<Vec<_>>())
+        .await
+        .map(|ps| ps.into_iter().map(|p| (p.id, p.title)).collect())
+        .unwrap_or_default();
+
+    let mut lock = Lock::load(&target.instance_dir);
+    for (version, kind, dependency) in plan {
+        let file = version.primary_file().expect("filtered above").clone();
+        let folder = kind.folder().expect("checked above");
+        if file.filename.contains(['/', '\\']) || file.filename.starts_with('.') {
+            return Err(Error::Invalid(format!("refusing file name {}", file.filename)));
+        }
+        let dir = target.game_dir.join(folder);
+        let old = by_project.get(version.project_id.as_str());
+        let enabled = old.is_none_or(|o| o.enabled);
+        let name = if enabled { file.filename.clone() } else { format!("{}{DISABLED}", file.filename) };
+        let dest = dir.join(&name);
+        let src = cache_path(data, &file.hashes.sha1);
+        tokio::task::spawn_blocking({
+            let (src, dest) = (src.clone(), dest.clone());
+            move || place(&src, &dest)
+        })
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))??;
+        if let Some(o) = old
+            && o.file != name
+        {
+            let _ = std::fs::remove_file(target.game_dir.join(o.folder).join(&o.file));
+            lock.files.remove(&format!("{}/{}", o.folder, base_name(&o.file)));
+        }
+        let meta = std::fs::metadata(&dest).map_err(|e| io(&dest, e))?;
+        let pinned = old.is_some_and(|o| o.pinned);
+        lock.files.insert(
+            format!("{folder}/{}", file.filename),
+            LockEntry {
+                sha1: file.hashes.sha1.clone(),
+                size: meta.len(),
+                mtime: mtime_ms(&meta),
+                project_id: Some(version.project_id.clone()),
+                version_id: Some(version.id.clone()),
+                version_number: Some(version.version_number.clone()),
+                identified: true,
+                pinned,
+            },
+        );
+        report.installed.push(InstalledItem {
+            title: titles
+                .get(&version.project_id)
+                .cloned()
+                .unwrap_or_else(|| version.name.clone()),
+            project_id: version.project_id,
+            version_number: version.version_number,
+            file: name,
+            dependency,
+            updated: old.is_some(),
+        });
+    }
+    lock.save(&target.instance_dir)?;
+    Ok(report)
+}
+
+// ---------------------------------------------------------------------------
+// Updates, pins, removal
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Update {
+    pub file: String,
+    pub folder: &'static str,
+    pub project_id: String,
+    pub title: String,
+    pub icon_url: Option<String>,
+    pub current: Option<String>,
+    pub latest: Version,
+}
+
+/// Newer compatible versions for every identified, unpinned file.
+pub async fn check_updates(mr: &Modrinth, target: &Target) -> Result<Vec<Update>> {
+    let installed = scan(mr, target).await?;
+    let mut updates = Vec::new();
+    for (_, kind) in FOLDERS {
+        let files: Vec<&Installed> = installed
+            .iter()
+            .filter(|i| i.kind == kind && i.project_id.is_some() && !i.pinned)
+            .collect();
+        if files.is_empty() || (kind == ProjectType::Mod && target.loader.is_none()) {
+            continue;
+        }
+        let hashes: Vec<String> = files.iter().map(|i| i.sha1.clone()).collect();
+        let loaders = target.loaders_for(kind);
+        let mc = [target.minecraft.clone()];
+        let latest = mr.latest_by_hash(&hashes, &loaders, &mc).await?;
+        // The update endpoint ignores release channels; never move a file to
+        // a less stable channel than the one it is on.
+        let current = mr.versions_by_hash(&hashes).await.unwrap_or_default();
+        for i in files {
+            let Some(mut v) = latest.get(&i.sha1).cloned() else { continue };
+            if let Some(cur) = current.get(&i.sha1)
+                && type_rank(&v) > type_rank(cur)
+            {
+                let all = mr.versions(&cur.project_id, &loaders, &mc).await.unwrap_or_default();
+                match all
+                    .into_iter()
+                    .filter(|c| type_rank(c) <= type_rank(cur) && c.primary_file().is_some())
+                    .find(|c| c.date_published > cur.date_published || c.id == cur.id)
+                {
+                    Some(c) => v = c,
+                    None => continue,
+                }
+            }
+            let newer = i.version_id.as_deref() != Some(v.id.as_str())
+                && v.primary_file().is_some_and(|f| f.hashes.sha1 != i.sha1);
+            if newer {
+                updates.push((i.clone(), v));
+            }
+        }
+    }
+    let ids: Vec<String> = updates.iter().filter_map(|(i, _)| i.project_id.clone()).collect();
+    let projects: HashMap<String, (String, Option<String>)> = mr
+        .projects(&ids)
+        .await
+        .map(|ps| ps.into_iter().map(|p| (p.id, (p.title, p.icon_url))).collect())
+        .unwrap_or_default();
+    Ok(updates
+        .into_iter()
+        .map(|(i, v)| {
+            let pid = i.project_id.clone().unwrap_or_default();
+            let (title, icon_url) = projects.get(&pid).cloned().unwrap_or_else(|| (i.file.clone(), None));
+            Update {
+                file: i.file,
+                folder: i.folder,
+                project_id: pid,
+                title,
+                icon_url,
+                current: i.version_number,
+                latest: v,
+            }
+        })
+        .collect())
+}
+
+fn check_file_name(file: &str) -> Result<()> {
+    if file.is_empty() || file.starts_with('.') || file.contains(['/', '\\']) {
+        return Err(Error::Invalid(format!("not a content file: {file}")));
+    }
+    Ok(())
+}
+
+fn folder_ok(folder: &str) -> Result<()> {
+    if FOLDERS.iter().any(|(f, _)| *f == folder) {
+        Ok(())
+    } else {
+        Err(Error::Invalid(format!("not a content folder: {folder}")))
+    }
+}
+
+/// Deletes an installed file (and forgets it).
+pub fn remove(target: &Target, folder: &str, file: &str) -> Result<()> {
+    folder_ok(folder)?;
+    check_file_name(file)?;
+    let path = target.game_dir.join(folder).join(file);
+    std::fs::remove_file(&path).map_err(|e| io(&path, e))?;
+    let mut lock = Lock::load(&target.instance_dir);
+    lock.files.remove(&format!("{folder}/{}", base_name(file)));
+    lock.save(&target.instance_dir)
+}
+
+/// Excludes a file from update checks (or includes it again).
+pub fn set_pinned(target: &Target, folder: &str, file: &str, pinned: bool) -> Result<()> {
+    folder_ok(folder)?;
+    check_file_name(file)?;
+    let mut lock = Lock::load(&target.instance_dir);
+    let key = format!("{folder}/{}", base_name(file));
+    match lock.files.get_mut(&key) {
+        Some(e) => e.pinned = pinned,
+        None => {
+            // Not scanned yet: hash it now so the pin has something to hold.
+            let path = target.game_dir.join(folder).join(file);
+            let meta = std::fs::metadata(&path).map_err(|e| io(&path, e))?;
+            lock.files.insert(
+                key,
+                LockEntry {
+                    sha1: sha1_file(&path)?,
+                    size: meta.len(),
+                    mtime: mtime_ms(&meta),
+                    pinned,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    lock.save(&target.instance_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modrinth::{FileHashes, VersionFile};
+
+    fn v(id: &str, kind: &str, games: &[&str], loaders: &[&str]) -> Version {
+        Version {
+            id: id.into(),
+            project_id: "p".into(),
+            name: id.into(),
+            version_number: id.into(),
+            changelog: None,
+            dependencies: vec![],
+            game_versions: games.iter().map(|s| s.to_string()).collect(),
+            version_type: kind.into(),
+            loaders: loaders.iter().map(|s| s.to_string()).collect(),
+            date_published: String::new(),
+            downloads: 0,
+            files: vec![VersionFile {
+                url: "u".into(),
+                filename: format!("{id}.jar"),
+                hashes: FileHashes {
+                    sha1: "00".into(),
+                    sha512: None,
+                },
+                primary: true,
+                size: 1,
+            }],
+        }
+    }
+
+    fn target(mc: &str, loader: Option<LoaderKind>) -> Target {
+        Target {
+            instance_dir: "/i".into(),
+            game_dir: "/i/minecraft".into(),
+            minecraft: mc.into(),
+            loader,
+        }
+    }
+
+    #[test]
+    fn picks_stable_compatible_versions() {
+        let versions = vec![
+            v("beta-new", "beta", &["1.21.1"], &["fabric"]),
+            v("forge-rel", "release", &["1.21.1"], &["forge"]),
+            v("rel", "release", &["1.21.1"], &["fabric"]),
+            v("old-rel", "release", &["1.20.1"], &["fabric"]),
+        ];
+        let fabric = target("1.21.1", Some(LoaderKind::Fabric));
+        assert_eq!(pick_version(&versions, &fabric, ProjectType::Mod).unwrap().id, "rel");
+        let forge = target("1.21.1", Some(LoaderKind::Forge));
+        assert_eq!(pick_version(&versions, &forge, ProjectType::Mod).unwrap().id, "forge-rel");
+        let quilt = target("1.21.1", Some(LoaderKind::Quilt));
+        assert_eq!(pick_version(&versions, &quilt, ProjectType::Mod).unwrap().id, "rel");
+        assert!(pick_version(&versions, &target("1.19.2", Some(LoaderKind::Fabric)), ProjectType::Mod).is_none());
+        // Resource packs ignore loaders.
+        let packs = vec![v("pack", "release", &["1.21.1"], &["minecraft"])];
+        assert_eq!(pick_version(&packs, &target("1.21.1", None), ProjectType::ResourcePack).unwrap().id, "pack");
+    }
+
+    #[test]
+    fn quilt_accepts_fabric_builds() {
+        let versions = vec![
+            v("fab", "release", &["1.21.1"], &["fabric"]),
+            v("qui", "release", &["1.21.1"], &["quilt"]),
+        ];
+        // Same channel: newest wins regardless of loader…
+        let quilt = target("1.21.1", Some(LoaderKind::Quilt));
+        assert_eq!(pick_version(&versions, &quilt, ProjectType::Mod).unwrap().id, "fab");
+        assert_eq!(target("1.20.1", Some(LoaderKind::NeoForge)).mod_loaders(), ["neoforge", "forge"]);
+        assert_eq!(target("1.21.1", Some(LoaderKind::NeoForge)).mod_loaders(), ["neoforge"]);
+    }
+
+    #[test]
+    fn scans_and_tracks_renames() {
+        let dir = std::env::temp_dir().join(format!("natsu-content-{}", std::process::id()));
+        let t = Target {
+            instance_dir: dir.clone(),
+            game_dir: dir.join("minecraft"),
+            minecraft: "1.21.1".into(),
+            loader: Some(LoaderKind::Fabric),
+        };
+        std::fs::create_dir_all(t.game_dir.join("mods")).unwrap();
+        std::fs::write(t.game_dir.join("mods/a.jar"), b"hello").unwrap();
+        let mut lock = Lock::default();
+        let items = scan_local(&t, &mut lock);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].sha1, "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d");
+        lock.files.get_mut("mods/a.jar").unwrap().pinned = true;
+        std::fs::rename(t.game_dir.join("mods/a.jar"), t.game_dir.join("mods/a.jar.disabled")).unwrap();
+        let items = scan_local(&t, &mut lock);
+        assert!(!items[0].enabled);
+        assert!(items[0].pinned, "pin survives disabling");
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

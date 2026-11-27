@@ -1,4 +1,4 @@
-# NatsuLauncher — Design Spec (draft v0.1)
+# Natsupak — Design Spec (draft v0.1)
 
 Private-use Minecraft launcher in Rust. Compatible with Modrinth (v1) and CurseForge (later).
 
@@ -17,7 +17,7 @@ Private-use Minecraft launcher in Rust. Compatible with Modrinth (v1) and CurseF
 | Layout | Left icon rail + main content; dense instance cards (CurseForge-like), modern and clean |
 | Theme | Follows system GTK theme live (colors, accent, dark/light) via XDG settings portal, exposed as CSS variables |
 | Instance page | Mods, Logs & console, Worlds/screenshots/resource+shader packs, Settings |
-| Data dir | Chosen by user on first run (stored in `~/.config/natsu-launcher/config.toml`) |
+| Data dir | Chosen by user on first run (stored in `~/.config/natsupak/config.toml`) |
 | Packaging | AppImage + PKGBUILD |
 | Linux extras | Wayland, NVIDIA/hybrid GPU env vars, wrappers (prime-run, gamemoderun, mangohud) per instance |
 | Layout of repo | Cargo workspace |
@@ -25,7 +25,7 @@ Private-use Minecraft launcher in Rust. Compatible with Modrinth (v1) and CurseF
 ## 2. Architecture
 
 ```
-NatsuLauncher/
+Natsupak/
 ├─ Cargo.toml                 (workspace)
 ├─ crates/
 │  ├─ natsu-core/             launch pipeline, version manifests, assets, libraries, natives, Java

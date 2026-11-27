@@ -1,0 +1,9 @@
+//! Mods and other content (spec §5, milestone M4): the Modrinth API,
+//! picking compatible versions, installing with required dependencies into a
+//! shared content-addressed cache, update checks, pins and removal.
+
+pub mod content;
+pub mod modrinth;
+
+pub use content::{InstallReport, Installed, Request, Target, Update};
+pub use modrinth::Modrinth;

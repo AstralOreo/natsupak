@@ -196,3 +196,142 @@ export interface SystemTheme {
   gtk_theme: string | null;
   sources: string[];
 }
+
+// Modrinth ------------------------------------------------------------------
+
+export type ProjectType = "mod" | "modpack" | "resourcepack" | "shader" | "datapack" | "plugin" | "other";
+export type SortIndex = "relevance" | "downloads" | "follows" | "newest" | "updated";
+
+export interface SearchQuery {
+  query: string;
+  project_type: ProjectType | null;
+  categories: string[];
+  loaders: string[];
+  game_version: string | null;
+  sort: SortIndex;
+  offset: number;
+  limit: number;
+}
+
+export interface SearchHit {
+  project_id: string;
+  slug: string | null;
+  title: string;
+  description: string;
+  author: string;
+  icon_url: string | null;
+  downloads: number;
+  follows: number;
+  project_type: ProjectType;
+  categories: string[];
+  display_categories: string[];
+  versions: string[];
+  date_modified: string | null;
+  featured_gallery: string | null;
+}
+
+export interface SearchResults {
+  hits: SearchHit[];
+  offset: number;
+  limit: number;
+  total_hits: number;
+}
+
+export interface GalleryImage {
+  url: string;
+  featured: boolean;
+  title: string | null;
+  description: string | null;
+}
+
+export interface Project {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  body: string;
+  icon_url: string | null;
+  project_type: ProjectType;
+  downloads: number;
+  followers: number;
+  categories: string[];
+  loaders: string[];
+  game_versions: string[];
+  gallery: GalleryImage[];
+  source_url: string | null;
+  issues_url: string | null;
+  wiki_url: string | null;
+  discord_url: string | null;
+  license: { id: string; name: string; url: string | null } | null;
+  updated: string | null;
+  published: string | null;
+  author: string | null;
+}
+
+export interface VersionFile {
+  url: string;
+  filename: string;
+  hashes: { sha1: string; sha512: string | null };
+  primary: boolean;
+  size: number;
+}
+
+export interface ModrinthVersion {
+  id: string;
+  project_id: string;
+  name: string;
+  version_number: string;
+  changelog: string | null;
+  dependencies: { version_id: string | null; project_id: string | null; dependency_type: string }[];
+  game_versions: string[];
+  version_type: "release" | "beta" | "alpha" | string;
+  loaders: string[];
+  date_published: string;
+  downloads: number;
+  files: VersionFile[];
+}
+
+export interface Category {
+  name: string;
+  project_type: string;
+  header: string;
+}
+
+export interface InstalledContent {
+  file: string;
+  folder: "mods" | "resourcepacks" | "shaderpacks";
+  kind: ProjectType;
+  enabled: boolean;
+  sha1: string;
+  project_id: string | null;
+  version_id: string | null;
+  version_number: string | null;
+  pinned: boolean;
+}
+
+export interface ContentUpdate {
+  file: string;
+  folder: "mods" | "resourcepacks" | "shaderpacks";
+  project_id: string;
+  title: string;
+  icon_url: string | null;
+  current: string | null;
+  latest: ModrinthVersion;
+}
+
+export interface InstallRequest {
+  project_id: string;
+  version_id: string | null;
+}
+
+export interface InstallReport {
+  installed: {
+    project_id: string;
+    title: string;
+    version_number: string;
+    file: string;
+    dependency: boolean;
+    updated: boolean;
+  }[];
+  notes: string[];
+}

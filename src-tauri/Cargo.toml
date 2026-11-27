@@ -1,6 +1,6 @@
 [package]
-name = "natsu-launcher"
-description = "NatsuLauncher desktop app (Tauri backend)"
+name = "natsupak"
+description = "Natsupak desktop app (Tauri backend)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,6 +15,7 @@ natsu-core.workspace = true
 natsu-auth.workspace = true
 natsu-download.workspace = true
 natsu-loaders.workspace = true
+natsu-mods.workspace = true
 natsu-theme.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 serde.workspace = true

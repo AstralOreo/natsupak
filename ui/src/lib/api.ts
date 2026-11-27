@@ -3,6 +3,15 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  Category,
+  ContentUpdate,
+  InstallReport,
+  InstallRequest,
+  InstalledContent,
+  ModrinthVersion,
+  Project,
+  SearchQuery,
+  SearchResults,
   Account,
   AccountsFile,
   Config,
@@ -53,6 +62,19 @@ export const api = {
 
   getTheme: () => invoke<{ mode: ThemeMode; system: SystemTheme | null }>("get_theme"),
   setThemeMode: (mode: ThemeMode) => invoke<void>("set_theme_mode", { mode }),
+
+  modrinthSearch: (query: SearchQuery) => invoke<SearchResults>("modrinth_search", { query }),
+  modrinthProject: (id: string) => invoke<Project>("modrinth_project", { id }),
+  modrinthVersions: (id: string, loaders: string[] = [], gameVersions: string[] = []) =>
+    invoke<ModrinthVersion[]>("modrinth_versions", { id, loaders, gameVersions }),
+  modrinthCategories: () => invoke<Category[]>("modrinth_categories"),
+  contentList: (id: string) => invoke<InstalledContent[]>("content_list", { id }),
+  contentUpdates: (id: string) => invoke<ContentUpdate[]>("content_updates", { id }),
+  contentInstall: (id: string, requests: InstallRequest[], title: string) =>
+    invoke<InstallReport>("content_install", { id, requests, title }),
+  contentRemove: (id: string, folder: string, file: string) => invoke<void>("content_remove", { id, folder, file }),
+  contentSetPinned: (id: string, folder: string, file: string, pinned: boolean) =>
+    invoke<void>("content_set_pinned", { id, folder, file, pinned }),
 
   listAccounts: () => invoke<AccountsFile>("list_accounts"),
   startLogin: () => invoke<LoginCode>("start_login"),

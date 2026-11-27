@@ -2637,6 +2637,8 @@ dependencies = [
  "natsu-core",
  "natsu-download",
  "natsu-loaders",
+ "natsu-mods",
+ "serde_json",
  "tokio",
 ]
 
@@ -2672,28 +2674,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "natsu-launcher"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "image",
- "natsu-auth",
- "natsu-core",
- "natsu-download",
- "natsu-loaders",
- "natsu-theme",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tokio",
- "toml 0.8.2",
- "zip",
-]
-
-[[package]]
 name = "natsu-loaders"
 version = "0.1.0"
 dependencies = [
@@ -2706,6 +2686,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "natsu-mods"
+version = "0.1.0"
+dependencies = [
+ "natsu-core",
+ "natsu-download",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "natsu-theme"
 version = "0.1.0"
 dependencies = [
@@ -2713,6 +2705,29 @@ dependencies = [
  "serde",
  "tokio",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "natsupak"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "natsu-auth",
+ "natsu-core",
+ "natsu-download",
+ "natsu-loaders",
+ "natsu-mods",
+ "natsu-theme",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tokio",
+ "toml 0.8.2",
+ "zip",
 ]
 
 [[package]]

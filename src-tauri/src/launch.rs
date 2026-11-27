@@ -21,23 +21,23 @@ use tokio::sync::oneshot;
 use crate::state::{AppState, CmdResult, GameSlot, RunState, err};
 
 #[derive(Clone, Serialize)]
-struct TaskProgress {
-    id: u64,
-    instance_id: String,
-    title: String,
-    stage: String,
-    done_files: usize,
-    total_files: usize,
-    done_bytes: u64,
-    total_bytes: u64,
+pub(crate) struct TaskProgress {
+    pub id: u64,
+    pub instance_id: String,
+    pub title: String,
+    pub stage: String,
+    pub done_files: usize,
+    pub total_files: usize,
+    pub done_bytes: u64,
+    pub total_bytes: u64,
 }
 
 #[derive(Clone, Serialize)]
-struct TaskDone {
-    id: u64,
-    instance_id: String,
-    error: Option<String>,
-    cancelled: bool,
+pub(crate) struct TaskDone {
+    pub id: u64,
+    pub instance_id: String,
+    pub error: Option<String>,
+    pub cancelled: bool,
 }
 
 #[derive(Clone, Serialize)]

@@ -4,7 +4,7 @@
   import InstanceIcon from "../components/InstanceIcon.svelte";
   import NewInstanceDialog from "../components/NewInstanceDialog.svelte";
   import PlayButton from "../components/PlayButton.svelte";
-  import { ago, hue, playtime } from "../lib/format";
+  import { ago, hue, loaderLabel, playtime } from "../lib/format";
   import { app } from "../lib/store.svelte";
 
   let creating = $state(false);
@@ -34,7 +34,7 @@
           <p class="dim">Last played {ago(last.config.last_played).toLowerCase()}</p>
           <h1 title={last.config.name}>{last.config.name}</h1>
           <p class="dim">
-            Minecraft {last.config.minecraft_version}, {playtime(last.config.playtime_secs).toLowerCase()}
+            Minecraft {last.config.minecraft_version}{last.config.loader ? ` with ${loaderLabel(last.config)}` : ""}, {playtime(last.config.playtime_secs).toLowerCase()}
           </p>
         </div>
         <div class="hero-actions">

@@ -25,7 +25,7 @@ use crate::{
     version::{Argument, Features, rules_allow},
 };
 
-pub const LAUNCHER_NAME: &str = "natsu-launcher";
+pub const LAUNCHER_NAME: &str = "natsupak";
 pub const LAUNCHER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Feature flags implied by an instance's settings.

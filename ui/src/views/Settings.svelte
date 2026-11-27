@@ -221,7 +221,7 @@
       <h2>About</h2>
     </div>
     <div class="fields">
-      <p class="dim">NatsuLauncher 0.1.0</p>
+      <p class="dim">Natsupak 0.1.0</p>
       <p class="help selectable">Settings file: {app.config?.config_path}</p>
     </div>
   </section>

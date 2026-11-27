@@ -34,7 +34,7 @@ pub fn get_config(state: State<'_, AppState>) -> CmdResult<ConfigDto> {
     dto(&state)
 }
 
-/// Suggested data folder for first run: `$XDG_DATA_HOME/natsu-launcher`.
+/// Suggested data folder for first run: `$XDG_DATA_HOME/natsupak`.
 #[tauri::command]
 pub fn default_data_dir() -> String {
     std::env::var_os("XDG_DATA_HOME")
@@ -42,7 +42,7 @@ pub fn default_data_dir() -> String {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_default()
-        .join("natsu-launcher")
+        .join("natsupak")
         .to_string_lossy()
         .into_owned()
 }

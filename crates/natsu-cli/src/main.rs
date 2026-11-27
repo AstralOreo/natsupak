@@ -21,7 +21,7 @@ use natsu_core::{
 };
 
 #[derive(Parser)]
-#[command(name = "natsu", version, about = "NatsuLauncher developer CLI")]
+#[command(name = "natsu", version, about = "Natsupak developer CLI")]
 struct Cli {
     /// Data directory (defaults to the one in config.toml)
     #[arg(long, global = true, env = "NATSU_DATA_DIR")]
@@ -32,7 +32,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Set the data directory in ~/.config/natsu-launcher/config.toml
+    /// Set the data directory in ~/.config/natsupak/config.toml
     Init { dir: PathBuf },
     /// List Minecraft versions from the Mojang manifest
     Versions {
@@ -65,6 +65,11 @@ enum Cmd {
     List,
     /// Save the Azure app client ID used for Microsoft sign-in (docs/AZURE.md)
     ClientId { id: String },
+    /// Search, install and update Modrinth content in an instance
+    Mods {
+        #[command(subcommand)]
+        command: ModsCmd,
+    },
     /// Manage Microsoft accounts
     Account {
         #[command(subcommand)]
@@ -83,6 +88,27 @@ enum Cmd {
         #[arg(long)]
         dry_run: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum ModsCmd {
+    /// Search Modrinth (filtered for the instance when given)
+    Search {
+        query: String,
+        #[arg(long)]
+        instance: Option<String>,
+        /// mod, resourcepack, shader or modpack
+        #[arg(long, default_value = "mod")]
+        kind: String,
+    },
+    /// Install projects (slugs or ids) with their required dependencies
+    Install { instance: String, projects: Vec<String> },
+    /// List installed content with Modrinth identification
+    List { instance: String },
+    /// Show available updates
+    Updates { instance: String },
+    /// Apply all available updates
+    Update { instance: String },
 }
 
 #[derive(Subcommand)]
@@ -133,6 +159,7 @@ async fn main() -> Result<()> {
     match cli.command {
         Cmd::Init { .. } | Cmd::ClientId { .. } => unreachable!(),
         Cmd::Account { command } => account(&auth(), command).await?,
+        Cmd::Mods { command } => mods(&dl, &data, command).await?,
         Cmd::Versions { all, limit } => {
             let manifest = fetch_manifest(&dl, &data).await?;
             println!("latest release: {}  snapshot: {}", manifest.latest.release, manifest.latest.snapshot);
@@ -220,6 +247,89 @@ async fn account(auth: &Authenticator<KeyringStore>, command: AccountCmd) -> Res
         AccountCmd::Remove { account } => {
             let info = auth.remove(&account).await?;
             println!("Removed {} and deleted its tokens from the keyring", info.username);
+        }
+    }
+    Ok(())
+}
+
+async fn mods(dl: &Downloader, data: &DataDir, cmd: ModsCmd) -> Result<()> {
+    use natsu_mods::{Modrinth, Request, Target, content, modrinth::SearchQuery};
+    let mr = Modrinth::new(dl.clone());
+    let target = |id: &str| -> Result<Target> { Ok(Target::of(&Instance::load(data, id)?)) };
+    match cmd {
+        ModsCmd::Search { query, instance, kind } => {
+            let mut q = SearchQuery {
+                query,
+                project_type: serde_json::from_value(serde_json::Value::String(kind))?,
+                limit: 10,
+                ..Default::default()
+            };
+            if let Some(i) = instance {
+                let t = target(&i)?;
+                q.game_version = Some(t.minecraft.clone());
+                if q.project_type == Some(natsu_mods::modrinth::ProjectType::Mod) {
+                    q.loaders = t.mod_loaders();
+                }
+            }
+            let r = mr.search(&q).await?;
+            println!("{} results", r.total_hits);
+            for h in r.hits {
+                println!("{:<28} {:>11} downloads  {}", h.slug.unwrap_or(h.project_id), h.downloads, h.title);
+            }
+        }
+        ModsCmd::Install { instance, projects } => {
+            let t = target(&instance)?;
+            let reqs: Vec<Request> = projects
+                .into_iter()
+                .map(|p| Request {
+                    project_id: p,
+                    version_id: None,
+                })
+                .collect();
+            let report = content::install(&mr, data, &t, &reqs, None).await?;
+            for i in report.installed {
+                let tag = if i.dependency { " (dependency)" } else if i.updated { " (updated)" } else { "" };
+                println!("installed {} {} -> {}{tag}", i.title, i.version_number, i.file);
+            }
+            for n in report.notes {
+                println!("note: {n}");
+            }
+        }
+        ModsCmd::List { instance } => {
+            for i in content::scan(&mr, &target(&instance)?).await? {
+                println!(
+                    "{:<13} {:<44} {:<10} {}{}",
+                    i.folder,
+                    i.file,
+                    i.project_id.as_deref().unwrap_or("-"),
+                    i.version_number.as_deref().unwrap_or("-"),
+                    if i.pinned { "  [pinned]" } else { "" }
+                );
+            }
+        }
+        ModsCmd::Updates { instance } => {
+            for u in content::check_updates(&mr, &target(&instance)?).await? {
+                println!("{:<30} {} -> {}", u.title, u.current.unwrap_or_default(), u.latest.version_number);
+            }
+        }
+        ModsCmd::Update { instance } => {
+            let t = target(&instance)?;
+            let reqs: Vec<Request> = content::check_updates(&mr, &t)
+                .await?
+                .into_iter()
+                .map(|u| Request {
+                    project_id: u.project_id,
+                    version_id: Some(u.latest.id),
+                })
+                .collect();
+            if reqs.is_empty() {
+                println!("everything is up to date");
+                return Ok(());
+            }
+            let report = content::install(&mr, data, &t, &reqs, None).await?;
+            for i in report.installed {
+                println!("updated {} to {}", i.title, i.version_number);
+            }
         }
     }
     Ok(())

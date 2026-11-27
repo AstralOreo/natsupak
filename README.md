@@ -1,4 +1,4 @@
-# NatsuLauncher
+# Natsupak
 
 
 Private-use Minecraft launcher for Linux. Design: [docs/SPEC.md](docs/SPEC.md).
@@ -32,4 +32,4 @@ with Forge's own installer; the launcher logs a warning and continues, since the
 jars are equivalent.
 
 Desktop app: `cd ui && npm install && npm run tauri dev` (or `npm run tauri build`
-for `target/release/natsu-launcher`).
+for `target/release/natsupak`).
