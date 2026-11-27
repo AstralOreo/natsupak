@@ -1,0 +1,19 @@
+[package]
+name = "natsu-core"
+description = "Launch pipeline: version manifests, libraries, assets, natives, Java runtimes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+natsu-download.workspace = true
+hex.workspace = true
+md-5.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shlex.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+zip.workspace = true

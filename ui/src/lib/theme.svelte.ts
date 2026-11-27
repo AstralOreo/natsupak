@@ -1,0 +1,121 @@
+// Applies the desktop's GTK colors (from the backend's theme watcher) to the
+// UI's CSS variables, live. The launcher palette in app.css stays as the
+// fallback for anything the theme does not define, and as the "dark" and
+// "light" choices.
+
+import { listen } from "@tauri-apps/api/event";
+import { api, message } from "./api";
+import type { SystemTheme, ThemeMode } from "./types";
+
+/** Every variable this module may set, so switching modes can clear them. */
+const VARS = [
+  "--rail",
+  "--bg",
+  "--surface",
+  "--surface-2",
+  "--surface-3",
+  "--border",
+  "--text",
+  "--text-dim",
+  "--text-faint",
+  "--accent",
+  "--accent-hover",
+  "--accent-ink",
+  "--accent-soft",
+  "--danger",
+  "--danger-soft",
+  "--ok",
+  "--ok-soft",
+  "--horizon",
+];
+
+const mix = (a: string, b: string, pct: number) => `color-mix(in srgb, ${a} ${pct}%, ${b})`;
+const soft = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, transparent)`;
+
+/**
+ * Derives the launcher's layers from a few GTK colors: the rail sits below
+ * the window background, cards and controls step up toward the text color.
+ */
+export function themeVars(t: SystemTheme): Record<string, string> {
+  const dark = t.scheme !== "light";
+  const v: Record<string, string> = {};
+
+  if (t.bg && t.fg) {
+    const { bg, fg } = t;
+    const surface = t.card && t.card !== bg ? t.card : dark ? mix(fg, bg, 6) : mix("#fff", bg, 70);
+    Object.assign(v, {
+      "--bg": bg,
+      "--rail": dark ? mix("#000", bg, 32) : mix(fg, bg, 6),
+      "--surface": surface,
+      "--surface-2": mix(fg, surface, dark ? 7 : 6),
+      "--surface-3": mix(fg, surface, dark ? 14 : 12),
+      "--border": mix(fg, bg, dark ? 11 : 13),
+      "--text": fg,
+      "--text-dim": mix(fg, bg, 68),
+      "--text-faint": mix(fg, bg, 46),
+    });
+  }
+  if (t.accent) {
+    const hover = mix(dark ? "#fff" : "#000", t.accent, 12);
+    Object.assign(v, {
+      "--accent": t.accent,
+      "--accent-hover": hover,
+      "--accent-soft": soft(t.accent, 15),
+      "--horizon": `linear-gradient(90deg, ${t.accent}, ${hover})`,
+    });
+    if (t.accent_fg) v["--accent-ink"] = t.accent_fg;
+  }
+  if (t.danger) Object.assign(v, { "--danger": t.danger, "--danger-soft": soft(t.danger, 14) });
+  if (t.success) Object.assign(v, { "--ok": t.success, "--ok-soft": soft(t.success, 15) });
+  return v;
+}
+
+const media = window.matchMedia("(prefers-color-scheme: light)");
+
+class ThemeStore {
+  mode = $state<ThemeMode>("system");
+  system = $state<SystemTheme | null>(null);
+
+  /** Sets the scheme right away (no flash), then loads and follows the theme. */
+  async init() {
+    this.apply();
+    media.addEventListener("change", () => this.apply());
+    await listen<SystemTheme>("theme:changed", ({ payload }) => {
+      this.system = payload;
+      this.apply();
+    });
+    try {
+      const t = await api.getTheme();
+      this.mode = t.mode;
+      this.system ??= t.system;
+    } catch (e) {
+      console.error("theme:", message(e));
+    }
+    this.apply();
+  }
+
+  async setMode(mode: ThemeMode) {
+    this.mode = mode;
+    this.apply();
+    await api.setThemeMode(mode);
+  }
+
+  /** True when the GTK theme provides at least the base colors. */
+  get followsGtk(): boolean {
+    return this.mode === "system" && !!this.system?.bg && !!this.system?.fg;
+  }
+
+  apply() {
+    const root = document.documentElement;
+    for (const k of VARS) root.style.removeProperty(k);
+    if (this.mode !== "system") {
+      root.dataset.scheme = this.mode;
+      return;
+    }
+    const t = this.system;
+    root.dataset.scheme = t?.scheme ?? (media.matches ? "light" : "dark");
+    if (t) for (const [k, val] of Object.entries(themeVars(t))) root.style.setProperty(k, val);
+  }
+}
+
+export const theme = new ThemeStore();

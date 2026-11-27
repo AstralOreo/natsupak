@@ -1,0 +1,243 @@
+//! Instance CRUD, icons and content listings.
+
+use std::{
+    path::Path,
+    time::UNIX_EPOCH,
+};
+
+use natsu_core::{
+    install::resolve_version_id,
+    instance::{Instance, InstanceConfig, Loader},
+};
+use serde::Serialize;
+use tauri::State;
+
+use crate::{
+    icons,
+    state::{AppState, CmdResult, RunState, err},
+};
+
+#[derive(Serialize)]
+pub struct InstanceDto {
+    id: String,
+    dir: String,
+    game_dir: String,
+    config: InstanceConfig,
+    icon_path: Option<String>,
+    /// Changes whenever the icon file does (cache-buster).
+    icon_version: u64,
+    state: RunState,
+}
+
+pub fn dto(state: &AppState, inst: &Instance) -> InstanceDto {
+    let icon = state.data().ok().and_then(|data| icons::icon_path(&data, inst));
+    InstanceDto {
+        id: inst.id.clone(),
+        dir: inst.dir.to_string_lossy().into_owned(),
+        game_dir: inst.game_dir().to_string_lossy().into_owned(),
+        icon_version: icon.as_deref().map(mtime_ms).unwrap_or(0),
+        icon_path: icon.map(|p| p.to_string_lossy().into_owned()),
+        config: inst.config.clone(),
+        state: state.run_state(&inst.id),
+    }
+}
+
+fn mtime_ms(p: &Path) -> u64 {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+pub fn list_instances(state: State<'_, AppState>) -> CmdResult<Vec<InstanceDto>> {
+    let data = state.data()?;
+    let mut list = Instance::list(&data)?;
+    for inst in &mut list {
+        icons::migrate_icon(&data, inst);
+    }
+    Ok(list.iter().map(|i| dto(&state, i)).collect())
+}
+
+#[tauri::command]
+pub fn get_instance(state: State<'_, AppState>, id: String) -> CmdResult<InstanceDto> {
+    Ok(dto(&state, &Instance::load(&state.data()?, &id)?))
+}
+
+#[tauri::command]
+pub async fn create_instance(
+    state: State<'_, AppState>,
+    name: String,
+    version: String,
+    group: Option<String>,
+    loader: Option<Loader>,
+    icon: Option<String>,
+) -> CmdResult<InstanceDto> {
+    let data = state.data()?;
+    let name = name.trim();
+    if name.is_empty() {
+        return err("Give the instance a name");
+    }
+    if let Some(icon) = &icon {
+        icons::ensure_exists(&data, icon)?;
+    }
+    let version = resolve_version_id(&state.dl(), &data, &version).await?;
+    let mut inst = Instance::create(&data, name, &version, loader)?;
+    inst.config.group = group.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty());
+    inst.config.icon = icon;
+    inst.save()?;
+    Ok(dto(&state, &inst))
+}
+
+/// Saves edited settings. Playtime and icon are owned by the launcher and
+/// keep their on-disk values.
+#[tauri::command]
+pub async fn update_instance(
+    state: State<'_, AppState>,
+    id: String,
+    config: InstanceConfig,
+) -> CmdResult<InstanceDto> {
+    let data = state.data()?;
+    let mut inst = Instance::load(&data, &id)?;
+    if config.name.trim().is_empty() {
+        return err("The name cannot be empty");
+    }
+    if config.minecraft_version != inst.config.minecraft_version {
+        let resolved = resolve_version_id(&state.dl(), &data, &config.minecraft_version).await?;
+        if resolved != config.minecraft_version {
+            return err(format!("Unknown Minecraft version {}", config.minecraft_version));
+        }
+    }
+    if let Some(loader) = &config.loader
+        && (config.loader != inst.config.loader || config.minecraft_version != inst.config.minecraft_version)
+    {
+        // Offline the check is skipped; the install at launch reports problems.
+        if let Ok(builds) = natsu_loaders::list_versions(&state.dl(), loader.kind, &config.minecraft_version).await
+            && !builds.iter().any(|b| b.version == loader.version)
+        {
+            return err(format!(
+                "{} {} is not available for Minecraft {}",
+                loader.kind.display_name(),
+                loader.short_version(&config.minecraft_version),
+                config.minecraft_version
+            ));
+        }
+    }
+    if config.java.max_memory_mb < 512 {
+        return err("Maximum memory must be at least 512 MB");
+    }
+    if let Some(min) = config.java.min_memory_mb
+        && min > config.java.max_memory_mb
+    {
+        return err("Minimum memory cannot exceed maximum memory");
+    }
+    let keep = inst.config.clone();
+    inst.config = InstanceConfig {
+        name: config.name.trim().to_owned(),
+        group: config.group.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty()),
+        wrapper: config.wrapper.filter(|w| !w.trim().is_empty()),
+        icon: keep.icon,
+        playtime_secs: keep.playtime_secs,
+        last_played: keep.last_played,
+        ..config
+    };
+    inst.save()?;
+    Ok(dto(&state, &inst))
+}
+
+#[tauri::command]
+pub fn delete_instance(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    if state.run_state(&id) != RunState::Idle {
+        return err("Stop the instance before deleting it");
+    }
+    let inst = Instance::load(&state.data()?, &id)?;
+    std::fs::remove_dir_all(&inst.dir)?;
+    Ok(())
+}
+
+/// Sets the instance's icon to one from the library, or clears it.
+#[tauri::command]
+pub fn set_instance_icon(state: State<'_, AppState>, id: String, icon: Option<String>) -> CmdResult<InstanceDto> {
+    let data = state.data()?;
+    let mut inst = Instance::load(&data, &id)?;
+    if let Some(name) = &icon {
+        icons::ensure_exists(&data, name)?;
+    }
+    inst.config.icon = icon;
+    inst.save()?;
+    Ok(dto(&state, &inst))
+}
+
+#[derive(Serialize)]
+pub struct FileEntry {
+    name: String,
+    path: String,
+    /// Unix milliseconds.
+    modified: u64,
+    size: u64,
+}
+
+#[derive(Serialize)]
+pub struct ContentDto {
+    worlds: Vec<FileEntry>,
+    screenshots: Vec<FileEntry>,
+    resource_packs: Vec<FileEntry>,
+    shader_packs: Vec<FileEntry>,
+    dirs: ContentDirs,
+}
+
+#[derive(Serialize)]
+pub struct ContentDirs {
+    worlds: String,
+    screenshots: String,
+    resource_packs: String,
+    shader_packs: String,
+}
+
+fn list_dir(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<FileEntry> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<FileEntry> = rd
+        .filter_map(|e| e.ok())
+        .filter(|e| keep(&e.path()))
+        .map(|e| {
+            let path = e.path();
+            FileEntry {
+                name: e.file_name().to_string_lossy().into_owned(),
+                modified: mtime_ms(&path),
+                size: e.metadata().map(|m| m.len()).unwrap_or(0),
+                path: path.to_string_lossy().into_owned(),
+            }
+        })
+        .collect();
+    out.sort_by_key(|e| std::cmp::Reverse(e.modified));
+    out
+}
+
+#[tauri::command]
+pub fn list_content(state: State<'_, AppState>, id: String) -> CmdResult<ContentDto> {
+    let inst = Instance::load(&state.data()?, &id)?;
+    let g = inst.game_dir();
+    let (saves, shots, rps, sps) = (
+        g.join("saves"),
+        g.join("screenshots"),
+        g.join("resourcepacks"),
+        g.join("shaderpacks"),
+    );
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    Ok(ContentDto {
+        worlds: list_dir(&saves, |p| p.join("level.dat").is_file()),
+        screenshots: list_dir(&shots, |p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))),
+        resource_packs: list_dir(&rps, |p| p.is_dir() || p.extension().is_some_and(|e| e == "zip")),
+        shader_packs: list_dir(&sps, |p| p.is_dir() || p.extension().is_some_and(|e| e == "zip")),
+        dirs: ContentDirs {
+            worlds: s(&saves),
+            screenshots: s(&shots),
+            resource_packs: s(&rps),
+            shader_packs: s(&sps),
+        },
+    })
+}

@@ -1,0 +1,15 @@
+[package]
+name = "natsu-loaders"
+description = "Fabric, Quilt, Forge and NeoForge: version lists and launch-profile installation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+natsu-core.workspace = true
+natsu-download.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+zip.workspace = true

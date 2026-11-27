@@ -1,0 +1,68 @@
+// Typed wrappers around Tauri commands. Top-level argument names are
+// camelCase on this side; Tauri maps them to the Rust snake_case params.
+
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  Account,
+  AccountsFile,
+  Config,
+  Content,
+  IconInfo,
+  Instance,
+  InstanceConfig,
+  Loader,
+  LoaderKind,
+  LoaderVersion,
+  LoginCode,
+  ModsList,
+  SystemTheme,
+  ThemeMode,
+  VersionList,
+} from "./types";
+
+export const api = {
+  getConfig: () => invoke<Config>("get_config"),
+  defaultDataDir: () => invoke<string>("default_data_dir"),
+  setDataDir: (path: string) => invoke<Config>("set_data_dir", { path }),
+  saveSettings: (s: { azureClientId: string | null; downloadConcurrency: number; devOfflineAccount: string | null }) =>
+    invoke<Config>("save_settings", s),
+  listVersions: () => invoke<VersionList>("list_versions"),
+  openPath: (path: string) => invoke<void>("open_path", { path }),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
+
+  listInstances: () => invoke<Instance[]>("list_instances"),
+  getInstance: (id: string) => invoke<Instance>("get_instance", { id }),
+  createInstance: (n: { name: string; version: string; group: string | null; loader: Loader | null; icon: string | null }) =>
+    invoke<Instance>("create_instance", n),
+  updateInstance: (id: string, config: InstanceConfig) => invoke<Instance>("update_instance", { id, config }),
+  deleteInstance: (id: string) => invoke<void>("delete_instance", { id }),
+  setInstanceIcon: (id: string, icon: string | null) => invoke<Instance>("set_instance_icon", { id, icon }),
+  listIcons: () => invoke<IconInfo[]>("list_icons"),
+  importIcon: (source: string) => invoke<IconInfo>("import_icon", { source }),
+  deleteIcon: (name: string) => invoke<void>("delete_icon", { name }),
+  listLoaderVersions: (kind: LoaderKind, minecraft: string) =>
+    invoke<LoaderVersion[]>("list_loader_versions", { kind, minecraft }),
+  listContent: (id: string) => invoke<Content>("list_content", { id }),
+  listMods: (id: string) => invoke<ModsList>("list_mods", { id }),
+  setModEnabled: (id: string, file: string, enabled: boolean) =>
+    invoke<string>("set_mod_enabled", { id, file, enabled }),
+
+  launch: (id: string) => invoke<number>("launch_instance", { id }),
+  stop: (id: string) => invoke<void>("stop_instance", { id }),
+  cancelTask: (id: number) => invoke<void>("cancel_task", { id }),
+
+  getTheme: () => invoke<{ mode: ThemeMode; system: SystemTheme | null }>("get_theme"),
+  setThemeMode: (mode: ThemeMode) => invoke<void>("set_theme_mode", { mode }),
+
+  listAccounts: () => invoke<AccountsFile>("list_accounts"),
+  startLogin: () => invoke<LoginCode>("start_login"),
+  completeLogin: () => invoke<Account>("complete_login"),
+  cancelLogin: () => invoke<void>("cancel_login"),
+  setActiveAccount: (uuid: string) => invoke<Account>("set_active_account", { uuid }),
+  removeAccount: (uuid: string) => invoke<Account>("remove_account", { uuid }),
+};
+
+/** Commands reject with the backend's message string. */
+export function message(e: unknown): string {
+  return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+}

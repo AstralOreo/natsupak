@@ -1,0 +1,20 @@
+[package]
+name = "natsu-cli"
+description = "Developer CLI for exercising natsu-core without the UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "natsu"
+path = "src/main.rs"
+
+[dependencies]
+natsu-core.workspace = true
+natsu-download.workspace = true
+natsu-auth.workspace = true
+natsu-loaders.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true

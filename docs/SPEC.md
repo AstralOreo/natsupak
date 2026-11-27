@@ -44,9 +44,9 @@ Core is UI-agnostic so a CLI can reuse it for testing. Tauri commands are thin w
 
 ## 3. Data model
 
-- `config.toml`: data dir, Azure client ID, default Java policy, download concurrency, theme overrides.
-- Data dir: `instances/<id>/{instance.toml,minecraft/}`, `versions/`, `libraries/`, `assets/`, `runtimes/`, `cache/` (content-addressed by sha1/sha512), `accounts.json` (profile metadata only; tokens in keyring).
-- `instance.toml`: name, icon, group, MC version, loader + version, Java override, memory, JVM args, env vars, wrapper command, resolution, pre/post hooks, default account, mod lock list, source modpack.
+- `config.toml`: data dir, Azure client ID, default Java policy, download concurrency, `theme` (`system` = live GTK colors, the default; `dark`/`light` = built-in CurseForge-style palette).
+- Data dir: `instances/<id>/{instance.toml,minecraft/}`, `versions/`, `libraries/`, `assets/`, `runtimes/`, `icons/` (shared icon library, 128×128 PNGs center-cropped on import; instances refer to them by file name), `cache/` (content-addressed by sha1/sha512; `cache/installers/` holds Forge/NeoForge installers), `accounts.json` (profile metadata only; tokens in keyring).
+- `instance.toml`: name, icon (library file name), group, MC version, `[loader] kind/version` (Forge/NeoForge: full Maven version), Java override, memory, JVM args, env vars, wrapper command, resolution, pre/post hooks, default account, mod lock list, source modpack.
 
 ## 4. Launch pipeline
 
@@ -75,7 +75,8 @@ Left rail: Home, Instances, Browse, Downloads, Accounts, Settings.
 - **Browse**: Modrinth search with facets (loader, version, category, env), result cards, project page with versions/changelogs/gallery; "install to…" instance picker.
 - **Downloads**: global queue with speed, ETA, pause/cancel.
 - **Accounts**: multi-account list, active account, add/remove.
-- Theming via CSS variables (`--surface`, `--accent`, …) fed from portal; live update on change. Dense spacing scale, 13px base. No command palette or keyboard-shortcut system in v1.
+- Layout modeled on the CurseForge app: icon rail, My Instances / Browse Mods header tabs, square instance tiles with hover Play, instance page with banner + Mods | Resource Packs | Shaders | Worlds | Screenshots | Logs tabs and a mod table with enable switches.
+- Theming via CSS variables (`--surface`, `--accent`, …) derived from the GTK theme's `@define-color`s (theme CSS + user `gtk-3.0`/`gtk-4.0` overrides such as Noctalia/Matugen) and the portal's color scheme/accent; live update on change. Dense spacing scale, 13px base. No command palette or keyboard-shortcut system in v1.
 
 ## 6a. Confirmed details
 
@@ -88,7 +89,7 @@ Left rail: Home, Instances, Browse, Downloads, Accounts, Settings.
 
 1. M1 core: manifests, download queue, launch vanilla with offline dev account.
 2. M2 auth: MS login, keyring, multi-account.
-3. M3 loaders: Fabric/Quilt then Forge/NeoForge.
+3. M3 loaders: Fabric/Quilt then Forge/NeoForge. ✅ Profiles `versions/<mc>-<kind>-<ver>/` inherit from vanilla (merged like the vanilla launcher, child libraries replacing parent ones by group:artifact:classifier); Forge/NeoForge installers (legacy `versionInfo`, spec 0/1 with processors) run headless. Verified to the main menu: Fabric/Quilt/NeoForge 1.21.1, Forge 1.20.1, 1.12.2, 1.7.10.
 4. M4 mods: Modrinth browse/install/deps/updates.
 5. M5 modpacks: mrpack import/export.
 6. M6 UI polish, GTK theme sync, Linux GPU/wrapper options.
@@ -96,7 +97,7 @@ Left rail: Home, Instances, Browse, Downloads, Accounts, Settings.
 
 ## 8. Open items
 
-- Azure app registration walkthrough (you register; Minecraft API access may need Microsoft approval).
+- ~~Azure app registration walkthrough~~ → [AZURE.md](AZURE.md). Minecraft API access still needs Mojang approval of your app ID.
 - CurseForge: API key and `manifest.json` import deferred.
 - Mockups to be produced before M6.
 - Offline dev account exists only for testing; not a user-facing mode.

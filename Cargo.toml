@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+natsu-download = { path = "crates/natsu-download" }
+natsu-core = { path = "crates/natsu-core" }
+natsu-auth = { path = "crates/natsu-auth" }
+natsu-theme = { path = "crates/natsu-theme" }
+natsu-loaders = { path = "crates/natsu-loaders" }
+
+anyhow = "1"
+base64 = "0.22"
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+futures = "0.3"
+hex = "0.4"
+md-5 = "0.10"
+secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+shlex = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "process", "sync", "time"] }
+toml = "0.8"
+wiremock = "0.6"
+zip = { version = "2", default-features = false, features = ["deflate"] }

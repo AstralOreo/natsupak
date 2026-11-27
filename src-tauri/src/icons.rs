@@ -1,0 +1,214 @@
+//! The icon library: every instance icon lives in `<data>/icons/` as a
+//! 128×128 PNG, and `instance.toml` refers to it by file name. Imports are
+//! center-cropped to a square and deduplicated by content hash.
+
+use std::path::{Path, PathBuf};
+
+use natsu_core::{
+    instance::{Instance, slugify},
+    paths::DataDir,
+};
+use serde::Serialize;
+use tauri::State;
+
+use crate::state::{AppState, CmdError, CmdResult, err};
+
+const ICON_SIZE: u32 = 128;
+
+#[derive(Serialize)]
+pub struct IconDto {
+    /// File name in the icons folder; what `instance.toml` stores.
+    name: String,
+    path: String,
+    /// Changes with the file (cache-buster for the webview).
+    version: u64,
+}
+
+fn mtime_ms(p: &Path) -> u64 {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn dto(path: &Path) -> IconDto {
+    IconDto {
+        name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        path: path.to_string_lossy().into_owned(),
+        version: mtime_ms(path),
+    }
+}
+
+/// A plain file name inside the icons folder (no separators, no dot-files).
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\'])
+}
+
+/// Where an instance's icon is on disk, if it has one.
+pub fn icon_path(data: &DataDir, inst: &Instance) -> Option<PathBuf> {
+    let name = inst.config.icon.as_deref().filter(|n| valid_name(n))?;
+    let shared = data.icons().join(name);
+    if shared.is_file() {
+        return Some(shared);
+    }
+    // Instances created before the shared library kept `icon.png` locally.
+    Some(inst.dir.join(name)).filter(|p| p.is_file())
+}
+
+/// Moves a pre-library icon (`<instance>/icon.png`) into the library.
+pub fn migrate_icon(data: &DataDir, inst: &mut Instance) {
+    let Some(name) = inst.config.icon.clone() else { return };
+    if !valid_name(&name) || data.icons().join(&name).is_file() {
+        return;
+    }
+    let local = inst.dir.join(&name);
+    if !local.is_file() {
+        return;
+    }
+    if let Ok(new) = store_png(data, &local, &inst.id) {
+        inst.config.icon = Some(new);
+        if inst.save().is_ok() {
+            let _ = std::fs::remove_file(local);
+        }
+    }
+}
+
+/// Center-crops an image to a square and scales it to 128×128, keeping
+/// pixel art crisp when it is upscaled.
+fn square_icon(src: &Path) -> CmdResult<image::DynamicImage> {
+    let img = image::open(src).map_err(|e| format!("Cannot read {}: {e}", src.display()))?;
+    let side = img.width().min(img.height());
+    if side == 0 {
+        return err("That image is empty");
+    }
+    let square = img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side);
+    let filter = if side <= ICON_SIZE {
+        image::imageops::FilterType::Nearest
+    } else {
+        image::imageops::FilterType::Lanczos3
+    };
+    Ok(square.resize_exact(ICON_SIZE, ICON_SIZE, filter))
+}
+
+/// Encodes `src` as a library icon and returns its file name,
+/// `<slug>-<sha1 prefix>.png`. Importing the same picture twice reuses
+/// the existing file.
+fn store_png(data: &DataDir, src: &Path, fallback_slug: &str) -> CmdResult<String> {
+    let dir = data.icons();
+    std::fs::create_dir_all(&dir)?;
+    let icon = square_icon(src)?;
+    let tmp = dir.join(format!(".import-{}.png", std::process::id()));
+    icon.save_with_format(&tmp, image::ImageFormat::Png)
+        .map_err(|e| CmdError(format!("Cannot save icon: {e}")))?;
+    let hash = natsu_download::sha1_file(&tmp).map_err(|e| CmdError(e.to_string()))?;
+    let stem = src.file_stem().map(|s| slugify(&s.to_string_lossy())).unwrap_or_default();
+    let stem = if stem.is_empty() { slugify(fallback_slug) } else { stem };
+    let stem: String = stem.chars().take(40).collect();
+    // Same picture imported before (any name): reuse it.
+    let short = &hash[..10];
+    if let Ok(rd) = std::fs::read_dir(&dir)
+        && let Some(existing) = rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .find(|n| n.ends_with(&format!("-{short}.png")))
+    {
+        let _ = std::fs::remove_file(&tmp);
+        return Ok(existing);
+    }
+    let name = format!("{}-{short}.png", if stem.is_empty() { "icon" } else { &stem });
+    std::fs::rename(&tmp, dir.join(&name))?;
+    Ok(name)
+}
+
+#[tauri::command]
+pub fn list_icons(state: State<'_, AppState>) -> CmdResult<Vec<IconDto>> {
+    let dir = state.data()?.icons();
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Ok(Vec::new());
+    };
+    let mut icons: Vec<IconDto> = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png"))
+                && p.file_name().is_some_and(|n| valid_name(&n.to_string_lossy()))
+        })
+        .map(|p| dto(&p))
+        .collect();
+    icons.sort_by_key(|i| std::cmp::Reverse(i.version));
+    Ok(icons)
+}
+
+/// Imports an image file into the library and returns the new icon.
+#[tauri::command]
+pub async fn import_icon(state: State<'_, AppState>, source: String) -> CmdResult<IconDto> {
+    let data = state.data()?;
+    let src = PathBuf::from(source);
+    let name = {
+        let data = data.clone();
+        tokio::task::spawn_blocking(move || store_png(&data, &src, "icon")).await??
+    };
+    Ok(dto(&data.icons().join(name)))
+}
+
+/// Deletes a library icon that no instance uses.
+#[tauri::command]
+pub fn delete_icon(state: State<'_, AppState>, name: String) -> CmdResult<()> {
+    if !valid_name(&name) {
+        return err("Not an icon");
+    }
+    let data = state.data()?;
+    let users: Vec<String> = Instance::list(&data)?
+        .into_iter()
+        .filter(|i| i.config.icon.as_deref() == Some(name.as_str()))
+        .map(|i| i.config.name)
+        .collect();
+    if !users.is_empty() {
+        return err(format!("This icon is used by {}", users.join(", ")));
+    }
+    std::fs::remove_file(data.icons().join(&name))?;
+    Ok(())
+}
+
+/// Checks that `name` is an icon in the library.
+pub fn ensure_exists(data: &DataDir, name: &str) -> CmdResult<()> {
+    if valid_name(name) && data.icons().join(name).is_file() {
+        Ok(())
+    } else {
+        err(format!("Icon {name} is not in the icon library"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crops_to_centered_square() {
+        let dir = std::env::temp_dir().join(format!("natsu-icon-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 300×100: red left third, green middle, blue right third.
+        let img = image::RgbImage::from_fn(300, 100, |x, _| match x / 100 {
+            0 => image::Rgb([255, 0, 0]),
+            1 => image::Rgb([0, 255, 0]),
+            _ => image::Rgb([0, 0, 255]),
+        });
+        let src = dir.join("wide.png");
+        img.save(&src).unwrap();
+        let out = square_icon(&src).unwrap().to_rgb8();
+        assert_eq!(out.dimensions(), (ICON_SIZE, ICON_SIZE));
+        // Only the centered middle square survives.
+        assert_eq!(out.get_pixel(0, 64), &image::Rgb([0, 255, 0]));
+        assert_eq!(out.get_pixel(127, 64), &image::Rgb([0, 255, 0]));
+
+        let data = DataDir::new(&dir);
+        let a = store_png(&data, &src, "x").unwrap();
+        let b = store_png(&data, &src, "x").unwrap();
+        assert_eq!(a, b, "same picture is stored once");
+        assert!(a.starts_with("wide-") && a.ends_with(".png"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

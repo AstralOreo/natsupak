@@ -1,0 +1,314 @@
+//! `natsu`: developer CLI for exercising natsu-core without the UI.
+
+use std::{
+    io::Write,
+    path::PathBuf,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand};
+use natsu_auth::{Authenticator, KeyringStore};
+use natsu_core::{
+    Downloader,
+    account::LaunchAccount,
+    config::Config,
+    install::{Events, TaskEvent, prepare_version, resolve_version_id},
+    instance::{Instance, Loader, LoaderKind},
+    launch::{LogStream, build_command, find_crash_report, instance_features, stage_instance},
+    manifest::fetch_manifest,
+    paths::DataDir,
+};
+
+#[derive(Parser)]
+#[command(name = "natsu", version, about = "NatsuLauncher developer CLI")]
+struct Cli {
+    /// Data directory (defaults to the one in config.toml)
+    #[arg(long, global = true, env = "NATSU_DATA_DIR")]
+    data_dir: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Set the data directory in ~/.config/natsu-launcher/config.toml
+    Init { dir: PathBuf },
+    /// List Minecraft versions from the Mojang manifest
+    Versions {
+        /// Include snapshots and old alpha/beta versions
+        #[arg(long)]
+        all: bool,
+        /// Show at most this many
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Create an instance (`release` and `snapshot` are accepted as versions)
+    Create {
+        name: String,
+        version: String,
+        /// Mod loader: `fabric`, `quilt`, `forge` or `neoforge`, optionally
+        /// with a version (`fabric:0.16.9`); the recommended build otherwise
+        #[arg(long)]
+        loader: Option<String>,
+    },
+    /// List builds of a mod loader for a Minecraft version
+    Loaders {
+        /// `fabric`, `quilt`, `forge` or `neoforge`
+        kind: String,
+        minecraft: String,
+        /// Show at most this many
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+    },
+    /// List instances
+    List,
+    /// Save the Azure app client ID used for Microsoft sign-in (docs/AZURE.md)
+    ClientId { id: String },
+    /// Manage Microsoft accounts
+    Account {
+        #[command(subcommand)]
+        command: AccountCmd,
+    },
+    /// Download everything an instance needs and launch it
+    Launch {
+        instance: String,
+        /// Account name or UUID (default: the instance's account, else the active one)
+        #[arg(long, conflicts_with = "offline")]
+        account: Option<String>,
+        /// Offline development account name (testing only)
+        #[arg(long, value_name = "NAME")]
+        offline: Option<String>,
+        /// Prepare files and print the command without starting the game
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum AccountCmd {
+    /// Sign in with a Microsoft account
+    Add,
+    /// List accounts (* marks the active one)
+    List,
+    /// Make an account the active one
+    Use { account: String },
+    /// Sign out and delete stored tokens
+    Remove { account: String },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let mut config = Config::load()?;
+
+    match &cli.command {
+        Cmd::Init { dir } => {
+            let dir = std::path::absolute(dir)?;
+            std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+            config.data_dir = Some(dir.clone());
+            config.save()?;
+            println!("Data directory set to {}", dir.display());
+            return Ok(());
+        }
+        Cmd::ClientId { id } => {
+            config.azure_client_id = Some(id.trim().to_owned());
+            config.save()?;
+            println!("Azure client ID saved to {}", Config::path()?.display());
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    let root = cli.data_dir.clone().or(config.data_dir.clone()).context(
+        "no data directory: run `natsu init <dir>` or pass --data-dir",
+    )?;
+    let data = DataDir::new(root);
+    let dl = Downloader::new(config.download_concurrency)?;
+
+    let auth = || {
+        Authenticator::new(dl.client().clone(), config.azure_client_id.as_deref(), &data, KeyringStore)
+    };
+
+    match cli.command {
+        Cmd::Init { .. } | Cmd::ClientId { .. } => unreachable!(),
+        Cmd::Account { command } => account(&auth(), command).await?,
+        Cmd::Versions { all, limit } => {
+            let manifest = fetch_manifest(&dl, &data).await?;
+            println!("latest release: {}  snapshot: {}", manifest.latest.release, manifest.latest.snapshot);
+            for v in manifest.versions.iter().filter(|v| all || v.kind == "release").take(limit) {
+                println!("{:<24} {:<10} {}", v.id, v.kind, &v.release_time[..10.min(v.release_time.len())]);
+            }
+        }
+        Cmd::Create { name, version, loader } => {
+            let id = resolve_version_id(&dl, &data, &version).await?;
+            let loader = match loader {
+                None => None,
+                Some(spec) => Some(pick_loader(&dl, &spec, &id).await?),
+            };
+            let label = loader
+                .as_ref()
+                .map(|l| format!(" + {} {}", l.kind.display_name(), l.short_version(&id)))
+                .unwrap_or_default();
+            let inst = Instance::create(&data, &name, &id, loader)?;
+            println!("Created instance `{}` ({id}{label}) at {}", inst.id, inst.dir.display());
+        }
+        Cmd::Loaders { kind, minecraft, limit } => {
+            let kind: LoaderKind = kind.parse()?;
+            let list = natsu_loaders::list_versions(&dl, kind, &minecraft).await?;
+            if list.is_empty() {
+                bail!("{} has no builds for Minecraft {minecraft}", kind.display_name());
+            }
+            for v in list.iter().take(limit) {
+                let tag = match (v.recommended, v.stable) {
+                    (true, _) => "recommended",
+                    (false, false) => "unstable",
+                    _ => "",
+                };
+                println!("{:<20} {:<28} {tag}", v.display, v.version);
+            }
+        }
+        Cmd::List => {
+            for i in Instance::list(&data)? {
+                let hours = i.config.playtime_secs as f64 / 3600.0;
+                println!("{:<24} {:<12} {:>6.1}h  {}", i.id, i.config.minecraft_version, hours, i.config.name);
+            }
+        }
+        Cmd::Launch {
+            instance,
+            account,
+            offline,
+            dry_run,
+        } => {
+            let inst = Instance::load(&data, &instance)?;
+            let who = match offline {
+                Some(name) => LaunchAccount::offline_dev(&name),
+                None => {
+                    let query = account.or(inst.config.default_account.clone());
+                    auth().launch_account(query.as_deref()).await?
+                }
+            };
+            launch(&dl, &data, inst, &who, dry_run).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn account(auth: &Authenticator<KeyringStore>, command: AccountCmd) -> Result<()> {
+    match command {
+        AccountCmd::Add => {
+            let code = auth.start_login().await?;
+            println!("{}", code.message);
+            println!("Waiting for you to finish signing in…");
+            let info = auth.complete_login(&code).await?;
+            println!("Signed in as {} ({})", info.username, info.uuid);
+        }
+        AccountCmd::List => {
+            let file = auth.accounts()?;
+            if file.accounts.is_empty() {
+                println!("No accounts. Add one with `natsu account add`.");
+            }
+            for a in &file.accounts {
+                let mark = if file.active.as_deref() == Some(a.uuid.as_str()) { "*" } else { " " };
+                println!("{mark} {:<16} {}", a.username, a.uuid);
+            }
+        }
+        AccountCmd::Use { account } => {
+            let info = auth.set_active(&account)?;
+            println!("Active account: {}", info.username);
+        }
+        AccountCmd::Remove { account } => {
+            let info = auth.remove(&account).await?;
+            println!("Removed {} and deleted its tokens from the keyring", info.username);
+        }
+    }
+    Ok(())
+}
+
+/// `kind[:version]` → a loader build for `minecraft` (recommended if no
+/// version is given; the version may be the short or the full form).
+async fn pick_loader(dl: &Downloader, spec: &str, minecraft: &str) -> Result<Loader> {
+    let (kind, wanted) = spec.split_once(':').map_or((spec, None), |(k, v)| (k, Some(v)));
+    let kind: LoaderKind = kind.parse()?;
+    let list = natsu_loaders::list_versions(dl, kind, minecraft).await?;
+    let found = match wanted {
+        Some(w) => list.iter().find(|v| v.version == w || v.display == w),
+        None => list.iter().find(|v| v.recommended),
+    };
+    let Some(v) = found else {
+        bail!(
+            "{} has no build {} for Minecraft {minecraft}",
+            kind.display_name(),
+            wanted.unwrap_or("at all")
+        );
+    };
+    Ok(Loader {
+        kind,
+        version: v.version.clone(),
+    })
+}
+
+async fn launch(dl: &Downloader, data: &DataDir, mut inst: Instance, account: &LaunchAccount, dry_run: bool) -> Result<()> {
+    let features = instance_features(&inst);
+    let events = Events::new(|ev| match ev {
+        TaskEvent::Stage(s) => eprintln!("==> {s}"),
+        TaskEvent::Warning(w) => eprintln!("\nwarning: {w}"),
+        TaskEvent::Progress(_, p) => {
+            let mb = |b: u64| b as f64 / 1_048_576.0;
+            eprint!(
+                "\r    {}/{} files  {:.1}/{:.1} MiB   ",
+                p.done_files,
+                p.total_files,
+                mb(p.done_bytes),
+                mb(p.total_bytes)
+            );
+            if p.done_files == p.total_files {
+                eprintln!();
+            }
+            let _ = std::io::stderr().flush();
+        }
+    });
+
+    let version_id = natsu_loaders::launch_version(dl, data, &inst, &events).await?;
+    let prepared = prepare_version(
+        dl,
+        data,
+        &version_id,
+        &features,
+        inst.config.java.path.clone(),
+        &events,
+    )
+    .await?;
+    stage_instance(data, &inst, &prepared)?;
+
+    let cmd = build_command(data, &inst, &prepared, account)?;
+    if dry_run {
+        println!("{}", cmd.display());
+        return Ok(());
+    }
+
+    eprintln!("==> launching {} ({})", inst.config.name, prepared.version.id);
+    let (mut game, mut logs) = cmd.spawn()?;
+    eprintln!("    pid {}", game.pid().unwrap_or_default());
+    while let Some(line) = logs.recv().await {
+        match line.stream {
+            LogStream::Stdout => println!("{}", line.text),
+            LogStream::Stderr => eprintln!("{}", line.text),
+        }
+    }
+    let status = game.wait().await?;
+
+    let now = SystemTime::now();
+    let played = now.duration_since(game.started).unwrap_or(Duration::ZERO).as_secs();
+    let ended = now.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs();
+    inst.record_session(ended, played)?;
+
+    eprintln!("==> game exited with {status} after {played}s");
+    if !status.success() {
+        if let Some(report) = find_crash_report(&inst.game_dir(), game.started) {
+            eprintln!("    crash report: {}", report.display());
+        }
+        bail!("game exited with {status}");
+    }
+    Ok(())
+}

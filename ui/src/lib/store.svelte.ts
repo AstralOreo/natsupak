@@ -1,0 +1,239 @@
+// Global app state and backend event wiring.
+
+import { listen } from "@tauri-apps/api/event";
+import { api, message } from "./api";
+import type {
+  AccountsFile,
+  Config,
+  GameLogEvent,
+  GameStateEvent,
+  Instance,
+  LogEntry,
+  TaskDone,
+  TaskProgress,
+} from "./types";
+
+export type View = "home" | "instances" | "browse" | "downloads" | "accounts" | "settings" | "instance";
+export type InstanceTab =
+  | "mods"
+  | "resourcepacks"
+  | "shaders"
+  | "worlds"
+  | "screenshots"
+  | "logs"
+  | "settings";
+
+export interface Route {
+  view: View;
+  id?: string;
+  tab?: InstanceTab;
+}
+
+export interface Task extends TaskProgress {
+  started: number;
+  /** Smoothed bytes per second. */
+  speed: number;
+  finished: boolean;
+  error: string | null;
+  cancelled: boolean;
+  lastBytes: number;
+  lastTime: number;
+}
+
+export interface Toast {
+  id: number;
+  kind: "info" | "error";
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
+const MAX_LOG_ENTRIES = 5000;
+
+class AppStore {
+  ready = $state(false);
+  config = $state<Config | null>(null);
+  instances = $state<Instance[]>([]);
+  accounts = $state<AccountsFile>({ active: null, accounts: [] });
+  route = $state<Route>({ view: "home" });
+  tasks = $state<Task[]>([]);
+  /** Per-instance console, replaced (not mutated) on each batch. */
+  logs = $state.raw<Record<string, LogEntry[]>>({});
+  toasts = $state<Toast[]>([]);
+
+  activeAccount = $derived(this.accounts.accounts.find((a) => a.uuid === this.accounts.active) ?? null);
+  activeTasks = $derived(this.tasks.filter((t) => !t.finished));
+
+  #toastId = 0;
+
+  async init() {
+    await this.#listen();
+    try {
+      this.config = await api.getConfig();
+      if (this.config.data_dir) await this.reload();
+    } catch (e) {
+      this.error(message(e));
+    }
+    this.ready = true;
+  }
+
+  async reload() {
+    const [instances, accounts] = await Promise.all([api.listInstances(), api.listAccounts()]);
+    this.instances = instances;
+    this.accounts = accounts;
+  }
+
+  async refreshInstances() {
+    try {
+      this.instances = await api.listInstances();
+    } catch (e) {
+      this.error(message(e));
+    }
+  }
+
+  async refreshAccounts() {
+    try {
+      this.accounts = await api.listAccounts();
+    } catch (e) {
+      this.error(message(e));
+    }
+  }
+
+  instance(id: string | undefined): Instance | undefined {
+    return this.instances.find((i) => i.id === id);
+  }
+
+  /** Replaces one instance in the list (after an edit). */
+  put(inst: Instance) {
+    const i = this.instances.findIndex((x) => x.id === inst.id);
+    if (i >= 0) this.instances[i] = inst;
+    else this.instances.push(inst);
+  }
+
+  taskFor(instanceId: string): Task | undefined {
+    return this.tasks.find((t) => t.instance_id === instanceId && !t.finished);
+  }
+
+  go(route: Route) {
+    this.route = route;
+  }
+
+  openInstance(id: string, tab: InstanceTab = "mods") {
+    this.route = { view: "instance", id, tab };
+  }
+
+  async play(id: string) {
+    this.logs = { ...this.logs, [id]: [] };
+    const inst = this.instance(id);
+    if (inst) inst.state = "preparing";
+    try {
+      await api.launch(id);
+    } catch (e) {
+      if (inst) inst.state = "idle";
+      this.error(message(e));
+    }
+  }
+
+  async stop(id: string) {
+    try {
+      await api.stop(id);
+    } catch (e) {
+      this.error(message(e));
+    }
+  }
+
+  info(text: string, action?: Toast["action"]) {
+    const id = ++this.#toastId;
+    this.toasts.push({ id, kind: "info", text, action });
+    setTimeout(() => this.dismiss(id), 6000);
+  }
+
+  error(text: string, action?: Toast["action"]) {
+    this.toasts.push({ id: ++this.#toastId, kind: "error", text, action });
+  }
+
+  dismiss(id: number) {
+    this.toasts = this.toasts.filter((t) => t.id !== id);
+  }
+
+  async #listen() {
+    await listen<TaskProgress>("task:progress", ({ payload: p }) => {
+      const now = performance.now();
+      const t = this.tasks.find((x) => x.id === p.id);
+      if (!t) {
+        this.tasks.unshift({
+          ...p,
+          started: Date.now(),
+          speed: 0,
+          finished: false,
+          error: null,
+          cancelled: false,
+          lastBytes: p.done_bytes,
+          lastTime: now,
+        });
+        return;
+      }
+      const stageChanged = t.stage !== p.stage;
+      const dt = (now - t.lastTime) / 1000;
+      if (stageChanged) {
+        t.speed = 0;
+        t.lastBytes = p.done_bytes;
+        t.lastTime = now;
+      } else if (dt >= 0.5) {
+        const instant = Math.max(0, p.done_bytes - t.lastBytes) / dt;
+        t.speed = t.speed === 0 ? instant : t.speed * 0.7 + instant * 0.3;
+        t.lastBytes = p.done_bytes;
+        t.lastTime = now;
+      }
+      Object.assign(t, p);
+    });
+
+    await listen<TaskDone>("task:done", ({ payload: d }) => {
+      const t = this.tasks.find((x) => x.id === d.id);
+      if (t) {
+        t.finished = true;
+        t.error = d.error;
+        t.cancelled = d.cancelled;
+        t.speed = 0;
+      }
+    });
+
+    await listen<GameStateEvent>("game:state", async ({ payload: s }) => {
+      const inst = this.instance(s.instance_id);
+      if (inst) inst.state = s.state;
+      if (s.state !== "idle") return;
+      const name = inst?.config.name ?? s.instance_id;
+      if (s.crash_report) {
+        const report = s.crash_report;
+        this.error(`${name} crashed. A crash report was saved.`, {
+          label: "Open report",
+          run: () => api.openPath(report),
+        });
+      } else if (s.error) {
+        this.error(`${name}: ${s.error}`, {
+          label: "View log",
+          run: () => this.openInstance(s.instance_id, "logs"),
+        });
+      } else if (s.exit_code != null && s.exit_code !== 0) {
+        this.error(`${name} exited with code ${s.exit_code}.`, {
+          label: "View log",
+          run: () => this.openInstance(s.instance_id, "logs"),
+        });
+      }
+      // Playtime and last-played changed on disk.
+      try {
+        this.put(await api.getInstance(s.instance_id));
+      } catch {
+        /* instance deleted meanwhile */
+      }
+    });
+
+    await listen<GameLogEvent>("game:log", ({ payload }) => {
+      const prev = this.logs[payload.instance_id] ?? [];
+      let next = prev.concat(payload.entries);
+      if (next.length > MAX_LOG_ENTRIES) next = next.slice(next.length - MAX_LOG_ENTRIES);
+      this.logs = { ...this.logs, [payload.instance_id]: next };
+    });
+  }
+}
+
+export const app = new AppStore();

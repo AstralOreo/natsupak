@@ -1,0 +1,114 @@
+use std::{
+    collections::HashMap,
+    sync::{
+        Mutex, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use natsu_auth::{Authenticator, DeviceCode, KeyringStore};
+use natsu_core::{Downloader, config::Config, paths::DataDir};
+use serde::Serialize;
+use tokio::{sync::oneshot, task::AbortHandle};
+
+/// Error type for commands: serialized to the frontend as a plain message.
+#[derive(Debug)]
+pub struct CmdError(pub String);
+
+impl<E: std::fmt::Display> From<E> for CmdError {
+    fn from(e: E) -> Self {
+        Self(e.to_string())
+    }
+}
+
+impl Serialize for CmdError {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.0)
+    }
+}
+
+pub type CmdResult<T> = Result<T, CmdError>;
+
+pub fn err<T>(msg: impl Into<String>) -> CmdResult<T> {
+    Err(CmdError(msg.into()))
+}
+
+/// What an instance is doing right now.
+pub enum GameSlot {
+    Preparing { task: u64 },
+    Running { kill: Option<oneshot::Sender<()>> },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RunState {
+    Idle,
+    Preparing,
+    Running,
+}
+
+pub struct AppState {
+    pub config: RwLock<Config>,
+    downloader: RwLock<Downloader>,
+    pub games: Mutex<HashMap<String, GameSlot>>,
+    pub tasks: Mutex<HashMap<u64, AbortHandle>>,
+    next_task: AtomicU64,
+    pub pending_login: Mutex<Option<DeviceCode>>,
+    pub login_task: Mutex<Option<AbortHandle>>,
+}
+
+impl AppState {
+    pub fn new(config: Config) -> Result<Self, natsu_download::Error> {
+        let downloader = Downloader::new(config.download_concurrency)?;
+        Ok(Self {
+            config: RwLock::new(config),
+            downloader: RwLock::new(downloader),
+            games: Mutex::default(),
+            tasks: Mutex::default(),
+            next_task: AtomicU64::new(1),
+            pending_login: Mutex::default(),
+            login_task: Mutex::default(),
+        })
+    }
+
+    pub fn config(&self) -> Config {
+        self.config.read().unwrap().clone()
+    }
+
+    pub fn dl(&self) -> Downloader {
+        self.downloader.read().unwrap().clone()
+    }
+
+    pub fn set_downloader(&self, dl: Downloader) {
+        *self.downloader.write().unwrap() = dl;
+    }
+
+    pub fn data(&self) -> CmdResult<DataDir> {
+        match &self.config.read().unwrap().data_dir {
+            Some(dir) => Ok(DataDir::new(dir)),
+            None => err("No data folder has been chosen yet"),
+        }
+    }
+
+    pub fn auth(&self) -> CmdResult<Authenticator<KeyringStore>> {
+        let cfg = self.config();
+        Ok(Authenticator::new(
+            self.dl().client().clone(),
+            cfg.azure_client_id.as_deref(),
+            &self.data()?,
+            KeyringStore,
+        ))
+    }
+
+    pub fn next_task_id(&self) -> u64 {
+        self.next_task.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub fn run_state(&self, instance: &str) -> RunState {
+        match self.games.lock().unwrap().get(instance) {
+            None => RunState::Idle,
+            Some(GameSlot::Preparing { .. }) => RunState::Preparing,
+            Some(GameSlot::Running { .. }) => RunState::Running,
+        }
+    }
+}

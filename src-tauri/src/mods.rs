@@ -1,0 +1,353 @@
+//! Installed mods: metadata read from each jar (Fabric, Quilt, Forge,
+//! NeoForge, legacy `mcmod.info`) and enable/disable via the `.disabled`
+//! suffix (spec §5).
+
+use std::{
+    fs::File,
+    io::{Cursor, Read},
+    path::{Path, PathBuf},
+};
+
+use base64::Engine;
+use natsu_core::instance::Instance;
+use serde::Serialize;
+use serde_json::Value;
+use tauri::State;
+
+use crate::state::{AppState, CmdResult, err};
+
+const DISABLED: &str = ".disabled";
+const ICON_PX: u32 = 64;
+const MAX_ICON_BYTES: u64 = 2 * 1024 * 1024;
+
+#[derive(Serialize)]
+pub struct ModEntry {
+    /// File name on disk, including any `.disabled` suffix.
+    file: String,
+    path: String,
+    enabled: bool,
+    name: String,
+    version: Option<String>,
+    authors: Vec<String>,
+    description: Option<String>,
+    /// "fabric", "quilt", "forge", "neoforge" or None when unrecognised.
+    loader: Option<&'static str>,
+    /// PNG data URL, at most 64×64.
+    icon: Option<String>,
+    size: u64,
+    /// Unix milliseconds.
+    modified: u64,
+}
+
+#[derive(Serialize)]
+pub struct ModsDto {
+    dir: String,
+    mods: Vec<ModEntry>,
+}
+
+#[derive(Default)]
+struct Meta {
+    name: Option<String>,
+    version: Option<String>,
+    authors: Vec<String>,
+    description: Option<String>,
+    loader: Option<&'static str>,
+    icon_path: Option<String>,
+}
+
+fn mods_dir(state: &AppState, id: &str) -> CmdResult<PathBuf> {
+    let inst = Instance::load(&state.data()?, id)?;
+    Ok(inst.game_dir().join("mods"))
+}
+
+fn is_mod_file(name: &str) -> bool {
+    let base = name.strip_suffix(DISABLED).unwrap_or(name);
+    base.len() > 4 && base[base.len() - 4..].eq_ignore_ascii_case(".jar")
+}
+
+#[tauri::command]
+pub async fn list_mods(state: State<'_, AppState>, id: String) -> CmdResult<ModsDto> {
+    let dir = mods_dir(&state, &id)?;
+    let d = dir.clone();
+    let mods = tokio::task::spawn_blocking(move || read_mods(&d))
+        .await
+        .map_err(|e| crate::state::CmdError(e.to_string()))?;
+    Ok(ModsDto {
+        dir: dir.to_string_lossy().into_owned(),
+        mods,
+    })
+}
+
+/// Renames `file` to add or remove the `.disabled` suffix. Returns the new
+/// file name.
+#[tauri::command]
+pub fn set_mod_enabled(state: State<'_, AppState>, id: String, file: String, enabled: bool) -> CmdResult<String> {
+    if file.contains(['/', '\\']) || file.starts_with('.') || !is_mod_file(&file) {
+        return err("Not a mod file");
+    }
+    let dir = mods_dir(&state, &id)?;
+    let from = dir.join(&file);
+    if !from.is_file() {
+        return err(format!("{file} is no longer in the mods folder"));
+    }
+    let base = file.strip_suffix(DISABLED).unwrap_or(&file);
+    let to_name = if enabled { base.to_owned() } else { format!("{base}{DISABLED}") };
+    if to_name == file {
+        return Ok(to_name);
+    }
+    let to = dir.join(&to_name);
+    if to.exists() {
+        return err(format!("{to_name} already exists in the mods folder"));
+    }
+    std::fs::rename(&from, &to)?;
+    Ok(to_name)
+}
+
+fn read_mods(dir: &Path) -> Vec<ModEntry> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<ModEntry> = rd
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let file = e.file_name().to_string_lossy().into_owned();
+            let md = e.metadata().ok()?;
+            if !md.is_file() || !is_mod_file(&file) {
+                return None;
+            }
+            let path = e.path();
+            let (meta, icon) = read_jar(&path).unwrap_or_default();
+            let base = file.strip_suffix(DISABLED).unwrap_or(&file);
+            let stem = &base[..base.len() - 4];
+            Some(ModEntry {
+                enabled: !file.ends_with(DISABLED),
+                name: meta.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| stem.to_owned()),
+                version: meta.version,
+                authors: meta.authors,
+                description: meta.description,
+                loader: meta.loader,
+                icon,
+                size: md.len(),
+                modified: md
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0),
+                path: path.to_string_lossy().into_owned(),
+                file,
+            })
+        })
+        .collect();
+    out.sort_by_cached_key(|m| m.name.to_lowercase());
+    out
+}
+
+type Jar = zip::ZipArchive<File>;
+
+fn entry_bytes(jar: &mut Jar, name: &str, limit: u64) -> Option<Vec<u8>> {
+    let f = jar.by_name(name).ok()?;
+    if f.size() > limit {
+        return None;
+    }
+    let mut buf = Vec::with_capacity(f.size() as usize);
+    f.take(limit).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+fn entry_text(jar: &mut Jar, name: &str) -> Option<String> {
+    let b = entry_bytes(jar, name, 1024 * 1024)?;
+    Some(String::from_utf8_lossy(&b).into_owned())
+}
+
+fn read_jar(path: &Path) -> Option<(Meta, Option<String>)> {
+    let mut jar = zip::ZipArchive::new(File::open(path).ok()?).ok()?;
+    let mut meta = None;
+    if let Some(t) = entry_text(&mut jar, "fabric.mod.json") {
+        meta = fabric(&t);
+    }
+    if meta.is_none()
+        && let Some(t) = entry_text(&mut jar, "quilt.mod.json")
+    {
+        meta = quilt(&t);
+    }
+    for (file, loader) in [
+        ("META-INF/neoforge.mods.toml", "neoforge"),
+        ("META-INF/mods.toml", "forge"),
+    ] {
+        if meta.is_none()
+            && let Some(t) = entry_text(&mut jar, file)
+        {
+            meta = forge(&t, loader);
+            if let Some(m) = meta.as_mut()
+                && m.version.as_deref().is_some_and(|v| v.contains("${"))
+            {
+                m.version = entry_text(&mut jar, "META-INF/MANIFEST.MF").and_then(|mf| {
+                    mf.lines()
+                        .find_map(|l| l.strip_prefix("Implementation-Version:"))
+                        .map(|v| v.trim().to_owned())
+                });
+            }
+        }
+    }
+    if meta.is_none()
+        && let Some(t) = entry_text(&mut jar, "mcmod.info")
+    {
+        meta = mcmod(&t);
+    }
+    let meta = meta?;
+    let icon = meta
+        .icon_path
+        .as_deref()
+        .map(|p| p.trim_start_matches('/'))
+        .and_then(|p| entry_bytes(&mut jar, p, MAX_ICON_BYTES))
+        .and_then(|b| icon_data_url(&b));
+    Some((meta, icon))
+}
+
+fn icon_data_url(bytes: &[u8]) -> Option<String> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let img = if img.width() > ICON_PX || img.height() > ICON_PX {
+        img.resize(ICON_PX, ICON_PX, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+    ))
+}
+
+fn str_of(v: &Value) -> Option<String> {
+    v.as_str().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+/// Fabric `icon` is a path or a `{ "size": "path" }` map; pick the largest.
+fn icon_of(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Object(m) => m
+            .iter()
+            .max_by_key(|(k, _)| k.parse::<u32>().unwrap_or(0))
+            .and_then(|(_, v)| str_of(v)),
+        _ => None,
+    }
+}
+
+fn fabric(text: &str) -> Option<Meta> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let authors = v["authors"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| str_of(x).or_else(|| str_of(&x["name"])))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(Meta {
+        name: str_of(&v["name"]).or_else(|| str_of(&v["id"])),
+        version: str_of(&v["version"]),
+        authors,
+        description: str_of(&v["description"]),
+        loader: Some("fabric"),
+        icon_path: icon_of(&v["icon"]),
+    })
+}
+
+fn quilt(text: &str) -> Option<Meta> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let ql = &v["quilt_loader"];
+    let md = &ql["metadata"];
+    let authors = md["contributors"]
+        .as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    Some(Meta {
+        name: str_of(&md["name"]).or_else(|| str_of(&ql["id"])),
+        version: str_of(&ql["version"]),
+        authors,
+        description: str_of(&md["description"]),
+        loader: Some("quilt"),
+        icon_path: icon_of(&md["icon"]),
+    })
+}
+
+fn forge(text: &str, loader: &'static str) -> Option<Meta> {
+    let v: toml::Value = toml::from_str(text).ok()?;
+    let m = v.get("mods")?.as_array()?.first()?;
+    let s = |k: &str| {
+        m.get(k)
+            .or_else(|| v.get(k))
+            .and_then(|x| x.as_str())
+            .map(|x| x.trim().to_owned())
+            .filter(|x| !x.is_empty())
+    };
+    let authors = s("authors")
+        .map(|a| a.split(',').map(|x| x.trim().to_owned()).filter(|x| !x.is_empty()).collect())
+        .unwrap_or_default();
+    Some(Meta {
+        name: s("displayName").or_else(|| s("modId")),
+        version: s("version"),
+        authors,
+        description: s("description"),
+        loader: Some(loader),
+        icon_path: s("logoFile"),
+    })
+}
+
+fn mcmod(text: &str) -> Option<Meta> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let m = v.as_array().and_then(|a| a.first()).or_else(|| v["modList"].as_array()?.first())?;
+    let authors = m["authorList"]
+        .as_array()
+        .or_else(|| m["authors"].as_array())
+        .map(|a| a.iter().filter_map(str_of).collect())
+        .unwrap_or_default();
+    Some(Meta {
+        name: str_of(&m["name"]).or_else(|| str_of(&m["modid"])),
+        version: str_of(&m["version"]),
+        authors,
+        description: str_of(&m["description"]),
+        loader: Some("forge"),
+        icon_path: str_of(&m["logoFile"]),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_fabric() {
+        let m = fabric(
+            r#"{"id":"sodium","name":"Sodium","version":"0.5.8","authors":["JellySquid",{"name":"IMS"}],
+                "icon":{"16":"a.png","128":"b.png"}}"#,
+        )
+        .unwrap();
+        assert_eq!(m.name.as_deref(), Some("Sodium"));
+        assert_eq!(m.authors, ["JellySquid", "IMS"]);
+        assert_eq!(m.icon_path.as_deref(), Some("b.png"));
+    }
+
+    #[test]
+    fn parses_forge_toml() {
+        let m = forge(
+            "modLoader=\"javafml\"\nlogoFile=\"logo.png\"\n[[mods]]\nmodId=\"jei\"\ndisplayName=\"Just Enough Items\"\nversion=\"${file.jarVersion}\"\nauthors=\"mezz, x\"\n",
+            "forge",
+        )
+        .unwrap();
+        assert_eq!(m.name.as_deref(), Some("Just Enough Items"));
+        assert_eq!(m.authors, ["mezz", "x"]);
+        assert_eq!(m.icon_path.as_deref(), Some("logo.png"));
+    }
+
+    #[test]
+    fn mod_file_names() {
+        assert!(is_mod_file("a.jar"));
+        assert!(is_mod_file("a.JAR.disabled"));
+        assert!(!is_mod_file("a.zip"));
+        assert!(!is_mod_file(".jar"));
+    }
+}

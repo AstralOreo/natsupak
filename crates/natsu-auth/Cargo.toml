@@ -1,0 +1,20 @@
+[package]
+name = "natsu-auth"
+description = "Microsoft → Xbox → XSTS → Minecraft authentication with tokens in the system keyring"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+natsu-core.workspace = true
+base64.workspace = true
+reqwest.workspace = true
+secret-service.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true

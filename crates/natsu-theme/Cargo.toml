@@ -1,0 +1,16 @@
+[package]
+name = "natsu-theme"
+description = "Reads the desktop's GTK theme colors (XDG settings portal + GTK CSS) and watches them live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+futures.workspace = true
+serde.workspace = true
+tokio = { workspace = true }
+zbus = "5"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

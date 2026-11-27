@@ -1,0 +1,27 @@
+[package]
+name = "natsu-launcher"
+description = "NatsuLauncher desktop app (Tauri backend)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64.workspace = true
+natsu-core.workspace = true
+natsu-auth.workspace = true
+natsu-download.workspace = true
+natsu-loaders.workspace = true
+natsu-theme.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tokio.workspace = true
+toml.workspace = true
+zip.workspace = true
