@@ -1,23 +1,16 @@
 # Restart
 
-## Current state (2026-11-27)
-- **M6 implemented, awaiting the user's review:**
-  - Theme: new default mode "Natsupak" (brand palette, light/dark follows the desktop), plus Desktop colors and forced Natsupak dark/light. The user's config was switched to `natsupak`.
-  - GPU picker per instance (`natsu_core::system`, `InstanceConfig.gpu`).
-  - Wrappers: missing ones are greyed out, and a launch with one is refused with a clear message.
-  - Copy buttons for errors and paths.
-  - The two old clippy warnings are fixed.
-- **Earlier today:** M5 (`.mrpack`), the rename to Natsupak, sharper icons, GPU rendering kept on (smoother scrolling), the new branding, and the native-app feel.
-- **Checks:**
-  - `cargo test --workspace` 54 passed, 1 ignored; clippy clean; `npm run check` 0/0; `npm run build` OK.
-  - CLI dry runs against a throwaway data folder: a missing wrapper is refused; `gpu` → `DRI_PRIME=pci-0000_00_02_0`; an absent GPU warns and uses the default; an installed wrapper with args is accepted.
-- **Not verified:** the GPU picker UI (only one GPU on this machine), the theme on a light desktop, and a real game launch since these changes.
-
-- **Global Minecraft settings (done, awaiting review):**
-  - Settings → Minecraft holds launch defaults (Java/JVM args, memory, wrappers/GPU/env, window) that instances follow live, with per-group Override switches on each instance.
-  - Game options: an `options.txt` template for new instances, with common options editable and "copy from an instance".
-  - Checks: 59 tests; CLI dry runs confirmed following globals, a memory override, inferred overrides for an old file, and the template being copied into a new instance.
-- **CurseForge key** saved to the user's config only (mode 600); not in the repo.
+## Current state (2026-11-27, stopped by the user mid-M7)
+- **M7 packaging: started, NOT tested.** The user asked to stop and save.
+  - Added `LICENSE` (MIT, matching `Cargo.toml`; holder "alexys", the public git name).
+  - Added `packaging/linux/natsupak.desktop` (`StartupWMClass=natsupak`, the window class seen on Hyprland).
+  - Added `packaging/arch/PKGBUILD` (`natsupak-git`). It clones the Gitea repo (anonymous clone works), runs `npm ci`, then `npm run tauri -- build --no-bundle -- --frozen`, and installs the binary, desktop file, hicolor icons, LICENSE and the Fredoka OFL.
+  - `src-tauri/tauri.conf.json`: bundle active with target `appimage`, category Game, descriptions, `bundleMediaFramework: false`.
+  - The AppImage build (`cd ui && npm run tauri -- build --bundles appimage`) was started and **stopped before finishing**; its result is unknown. `makepkg` has not been run.
+- **CurseForge paused:** the user's key cannot use search (403 on `/v1/mods/search` only). Waiting for a new key; details in the backlog.
+- **Done and pushed earlier today:** M5 (`.mrpack`), the rename to Natsupak, icons, GPU rendering kept on, branding, native-app feel, M6 (brand theme, GPU picker, wrapper checks, copy buttons), and global Minecraft settings (launch defaults + per-instance overrides + options.txt template).
+- **Last full checks (before the packaging files):** `cargo test --workspace` 59 passed, 1 ignored; clippy clean; `npm run check` 0/0; `npm run build` OK.
+- **Awaiting the user's review in the app:** M6 and the global Minecraft settings.
 
 ## Next action
-Get the user's review of M6 and the global Minecraft settings in `npm run tauri dev`, fix what comes up, then CurseForge support (backlog P1) or M7 packaging, whichever the user prefers.
+Build the AppImage (`cd ui && npm run tauri -- build --bundles appimage`; it downloads linuxdeploy on the first run) and launch it to check the window opens. Then test the PKGBUILD with `makepkg -f` in a scratch copy of `packaging/arch/`, inspect the package contents, and mark M7 in the spec.

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Natsupak
+GenericName=Minecraft Launcher
+Comment=Launch and manage Minecraft instances, mods and modpacks
+Exec=natsupak
+Icon=natsupak
+Terminal=false
+Categories=Game;
+Keywords=minecraft;launcher;mods;modrinth;modpack;
+StartupWMClass=natsupak
+StartupNotify=true

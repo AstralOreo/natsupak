@@ -63,4 +63,4 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
 
 ## Unknown / unverified
 - M1–M5 are marked ✅ in the spec; M6 is implemented but awaiting the user's review. The import/export dialogs have not been clicked through in the running desktop app (they type-check and build), and no imported pack has been launched yet.
-- `packaging/` (PKGBUILD, AppImage) does not exist yet.
+- Packaging (M7, untested as of 2026-11-27): `packaging/arch/PKGBUILD` (`natsupak-git`, builds with `tauri build --no-bundle` so the frontend is embedded), `packaging/linux/natsupak.desktop`, and the AppImage target in `tauri.conf.json`. Licence: MIT (`LICENSE`); the Fredoka font is OFL.

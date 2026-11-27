@@ -1,0 +1,63 @@
+# Maintainer: alexys
+# Builds Natsupak from the main branch of the Gitea repository.
+# Local build: cd packaging/arch && makepkg -si
+
+pkgname=natsupak-git
+_name=natsupak
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Minecraft launcher for Linux with Modrinth mods and modpacks"
+arch=('x86_64')
+url="https://gitea.natsuchan.net/alexys/Natsupak"
+license=('MIT' 'OFL-1.1')
+depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'hicolor-icon-theme')
+makedepends=('git' 'cargo' 'nodejs' 'npm')
+optdepends=(
+  'gnome-keyring: Secret Service provider for Microsoft account tokens (or KWallet/KeePassXC)'
+  'xdg-desktop-portal: follow the desktop light/dark preference and GTK colors'
+  'gamemode: GameMode wrapper (gamemoderun)'
+  'mangohud: FPS overlay wrapper'
+  'nvidia-prime: prime-run wrapper for NVIDIA hybrid graphics'
+)
+provides=("$_name")
+conflicts=("$_name")
+options=('!lto' '!debug')
+source=("$_name::git+https://gitea.natsuchan.net/alexys/Natsupak.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_name"
+  local base
+  base=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+  printf '%s.r%s.g%s' "$base" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$_name"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  cd ui
+  npm ci --no-audit --no-fund
+}
+
+build() {
+  cd "$_name/ui"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR="$srcdir/$_name/target"
+  # `tauri build` embeds the frontend (plain `cargo build` would not).
+  npm run tauri -- build --no-bundle -- --frozen
+}
+
+package() {
+  cd "$_name"
+  install -Dm755 target/release/natsupak "$pkgdir/usr/bin/natsupak"
+  install -Dm644 packaging/linux/natsupak.desktop "$pkgdir/usr/share/applications/natsupak.desktop"
+  for s in 32 64 128; do
+    install -Dm644 "src-tauri/icons/${s}x${s}.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/natsupak.png"
+  done
+  install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/natsupak.png"
+  install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/natsupak.png"
+  install -Dm644 ui/public/logo.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/natsupak.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 ui/src/assets/fonts/OFL.txt "$pkgdir/usr/share/licenses/$pkgname/Fredoka-OFL.txt"
+}

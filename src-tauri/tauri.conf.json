@@ -27,7 +27,16 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["appimage"],
+    "category": "Game",
+    "shortDescription": "Minecraft launcher for Linux",
+    "longDescription": "Natsupak launches and manages Minecraft instances with Fabric, Quilt, Forge and NeoForge, Modrinth mods and modpacks.",
+    "copyright": "Copyright (c) 2026 alexys. MIT License.",
+    "homepage": "https://gitea.natsuchan.net/alexys/Natsupak",
+    "linux": {
+      "appimage": { "bundleMediaFramework": false }
+    },
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"]
   }
 }

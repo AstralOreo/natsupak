@@ -7,7 +7,7 @@ Milestones are from `docs/SPEC.md` §7. M1–M5 are done; M6 is implemented and 
 - **P3: `Natsupak Logo.html`** (2.1 MB design board) sits untracked in the repo root. Decide whether to keep it outside the repo or commit it under `docs/brand/`.
 - **P1: Review the global Minecraft settings in the app** (Settings → Minecraft, Game options, and the instance override switches).
 - **P1: Review M6 in the app.** Check the Natsupak theme in dark and light, Desktop colors mode, greyed-out wrappers, and Copy buttons. The GPU picker only appears with 2+ GPUs; this machine has one Intel GPU, so it is covered by unit tests and a CLI dry run only.
-- **P2: M7 packaging.** Create `packaging/` with a PKGBUILD and an AppImage config.
+- **P1: Finish M7 packaging.** The files exist (`packaging/arch/PKGBUILD`, `packaging/linux/natsupak.desktop`, AppImage bundle config) but are untested. Build and launch the AppImage; run `makepkg -f` and check the package contents.
 - **P3: Modpack extras:** record the source pack in `instance.toml` (spec §3 "source modpack") to allow updating a pack in place. Set `env` per file on export from the project's client/server sides.
 - **P3: Native Wayland for the game** (Minecraft currently runs through XWayland). This needs research into LWJGL/GLFW versions before offering it.
 - **P2: CurseForge support — blocked: waiting for a key with search access** (user decision, 2026-11-27).
