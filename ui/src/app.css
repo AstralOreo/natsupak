@@ -16,6 +16,11 @@
  * pink (dark) or brown (light) for primary actions. Red is kept for danger and
  * the wordmark, so it never competes with the accent.
  */
+/* TEST: thin dividers between rows and items. Set --sep to 0px to turn them all off. */
+:root {
+  --sep: 1px;
+}
+
 :root {
   color-scheme: dark;
 
@@ -418,6 +423,7 @@ input.switch:disabled {
 }
 
 .set-row {
+  border-bottom: var(--sep) solid var(--border);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;

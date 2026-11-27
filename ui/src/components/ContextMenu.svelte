@@ -1,13 +1,23 @@
 <script lang="ts" module>
+  import type { Component } from "svelte";
+
   export interface MenuItem {
     label: string;
     run: () => void;
     danger?: boolean;
     disabled?: boolean;
+    /** A lucide icon shown before the label. */
+    icon?: Component<{ size?: number; strokeWidth?: number }>;
+    /** Leaves the launcher (opens a folder or a page): shows an arrow at the end. */
+    external?: boolean;
+    /** Draws a line above this item. */
+    divider?: boolean;
   }
 </script>
 
 <script lang="ts">
+  import { ExternalLink } from "@lucide/svelte";
+
   let {
     x,
     y,
@@ -19,8 +29,8 @@
 
   // Keep the menu inside the window.
   let pos = $derived.by(() => {
-    const w = 200;
-    const h = items.length * 30 + 8;
+    const w = 230;
+    const h = items.length * 34 + items.filter((i) => i.divider).length * 9 + 8;
     return { left: Math.min(x, window.innerWidth - w - 8), top: Math.min(y, window.innerHeight - h - 8) };
   });
 
@@ -39,6 +49,7 @@
 <div class="scrim" onclick={onclose} oncontextmenu={(e) => (e.preventDefault(), onclose())}></div>
 <div class="menu" role="menu" bind:this={menu} style:left="{pos.left}px" style:top="{pos.top}px">
   {#each items as item (item.label)}
+    {#if item.divider}<hr />{/if}
     <button
       role="menuitem"
       class:danger={item.danger}
@@ -46,8 +57,12 @@
       onclick={() => {
         onclose();
         item.run();
-      }}>{item.label}</button
+      }}
     >
+      {#if item.icon}<span class="ico"><item.icon size={17} strokeWidth={1.8} /></span>{/if}
+      <span class="label">{item.label}</span>
+      {#if item.external}<span class="ext"><ExternalLink size={14} /></span>{/if}
+    </button>
   {/each}
 </div>
 
@@ -62,7 +77,7 @@
     position: fixed;
     z-index: 51;
     display: grid;
-    min-width: 200px;
+    min-width: 230px;
     padding: var(--s1);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -70,8 +85,18 @@
     box-shadow: 0 10px 30px rgb(0 0 0 / 0.3);
   }
 
+  hr {
+    height: 0;
+    margin: 4px var(--s2);
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+
   button {
-    height: 30px;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    height: 34px;
     padding: 0 var(--s3);
     border: 0;
     border-radius: var(--radius-sm);
@@ -82,10 +107,34 @@
     cursor: pointer;
   }
 
+  button + button {
+    border-top: var(--sep) solid var(--border);
+    border-radius: 0;
+  }
+
   button:hover:not(:disabled),
   button:focus-visible {
     background: var(--surface-2);
     outline: none;
+  }
+
+  .ico {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-dim);
+  }
+
+  .label {
+    flex: 1;
+  }
+
+  .ext {
+    display: inline-flex;
+    color: var(--text-faint);
+  }
+
+  .danger .ico {
+    color: var(--danger);
   }
 
   button:disabled {

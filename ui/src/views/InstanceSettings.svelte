@@ -201,6 +201,8 @@
     column-gap: var(--s5);
     row-gap: var(--s1);
     min-height: 36px;
+    padding: 2px 0;
+    border-bottom: var(--sep) solid var(--border);
   }
 
   .field > :nth-child(n + 3) {

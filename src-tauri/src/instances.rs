@@ -175,6 +175,103 @@ pub fn set_instance_icon(state: State<'_, AppState>, id: String, icon: Option<St
     Ok(dto(&state, &inst))
 }
 
+/// Moves the instance to a group (`None` or empty: ungrouped).
+#[tauri::command]
+pub fn set_instance_group(state: State<'_, AppState>, id: String, group: Option<String>) -> CmdResult<InstanceDto> {
+    let mut inst = Instance::load(&state.data()?, &id)?;
+    inst.config.group = group.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty());
+    inst.save()?;
+    Ok(dto(&state, &inst))
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let (src, dest) = (e.path(), to.join(e.file_name()));
+        let ft = e.file_type()?;
+        if ft.is_dir() {
+            copy_tree(&src, &dest)?;
+        } else if ft.is_file() {
+            std::fs::copy(&src, &dest)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies the instance (worlds, mods, settings) under a new name.
+#[tauri::command]
+pub async fn clone_instance(state: State<'_, AppState>, id: String, name: String) -> CmdResult<InstanceDto> {
+    if state.run_state(&id) != RunState::Idle {
+        return err("Stop the instance before cloning it");
+    }
+    let data = state.data()?;
+    let src = Instance::load(&data, &id)?;
+    let name = name.trim().to_owned();
+    let slug = natsu_core::instance::slugify(&name);
+    if slug.is_empty() {
+        return err(format!("`{name}` is not a usable instance name"));
+    }
+    let dir = data.instance(&slug);
+    if dir.exists() {
+        return err(format!("An instance named {name} already exists"));
+    }
+    let mut copy = Instance {
+        id: slug,
+        dir: dir.clone(),
+        config: src.config.clone(),
+    };
+    let from = src.dir.clone();
+    let res = tokio::task::spawn_blocking(move || copy_tree(&from, &dir))
+        .await
+        .map_err(|e| crate::state::CmdError(e.to_string()))?;
+    if let Err(e) = res {
+        let _ = std::fs::remove_dir_all(&copy.dir);
+        return Err(e.into());
+    }
+    copy.config.name = name;
+    copy.config.playtime_secs = 0;
+    copy.config.last_played = None;
+    copy.save()?;
+    Ok(dto(&state, &copy))
+}
+
+/// Zips the game's logs and crash reports to `path`. Returns how many files.
+#[tauri::command]
+pub async fn export_logs(state: State<'_, AppState>, id: String, path: std::path::PathBuf) -> CmdResult<usize> {
+    use std::io::Write;
+    let inst = Instance::load(&state.data()?, &id)?;
+    let game = inst.game_dir();
+    tokio::task::spawn_blocking(move || -> CmdResult<usize> {
+        let mut files = Vec::new();
+        for folder in ["logs", "crash-reports"] {
+            if let Ok(rd) = std::fs::read_dir(game.join(folder)) {
+                for e in rd.filter_map(|e| e.ok()) {
+                    if e.file_type().is_ok_and(|t| t.is_file()) {
+                        files.push((format!("{folder}/{}", e.file_name().to_string_lossy()), e.path()));
+                    }
+                }
+            }
+        }
+        if files.is_empty() {
+            return err("This instance has no logs yet");
+        }
+        let tmp = path.with_extension("zip.tmp");
+        let file = std::fs::File::create(&tmp)?;
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, src) in &files {
+            zip.start_file(name.as_str(), opts).map_err(|e| crate::state::CmdError(e.to_string()))?;
+            zip.write_all(&std::fs::read(src)?)?;
+        }
+        zip.finish().map_err(|e| crate::state::CmdError(e.to_string()))?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(files.len())
+    })
+    .await
+    .map_err(|e| crate::state::CmdError(e.to_string()))?
+}
+
 #[derive(Serialize)]
 pub struct FileEntry {
     name: String,

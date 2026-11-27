@@ -147,6 +147,7 @@
     gap: var(--s3);
     padding: var(--s2) var(--s3);
     border-radius: var(--radius);
+    border-bottom: var(--sep) solid var(--border);
   }
 
   .text {
