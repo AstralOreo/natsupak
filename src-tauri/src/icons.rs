@@ -14,9 +14,25 @@ use tauri::State;
 use crate::state::{AppState, CmdError, CmdResult, err};
 
 const ICON_SIZE: u32 = 512;
-/// Sources this small are treated as pixel art and scaled up with hard edges;
-/// larger ones are resampled smoothly.
+/// Small sources with few distinct colors are pixel art and are scaled up with
+/// hard edges; everything else (including small smooth logos, such as most
+/// modpack icons) is resampled smoothly.
 const PIXEL_ART_MAX: u32 = 128;
+const PIXEL_ART_COLORS: usize = 64;
+
+fn looks_like_pixel_art(img: &image::DynamicImage) -> bool {
+    if img.width().max(img.height()) > PIXEL_ART_MAX {
+        return false;
+    }
+    let mut seen = std::collections::HashSet::new();
+    for p in img.to_rgba8().pixels() {
+        seen.insert(p.0);
+        if seen.len() > PIXEL_ART_COLORS {
+            return false;
+        }
+    }
+    true
+}
 
 #[derive(Serialize)]
 pub struct IconDto {
@@ -88,7 +104,7 @@ fn square_icon(src: &Path) -> CmdResult<image::DynamicImage> {
         return err("That image is empty");
     }
     let square = img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side);
-    let filter = if side <= PIXEL_ART_MAX {
+    let filter = if looks_like_pixel_art(&square) {
         image::imageops::FilterType::Nearest
     } else {
         image::imageops::FilterType::Lanczos3
@@ -254,6 +270,24 @@ mod tests {
         let half = ICON_SIZE / 2;
         assert_eq!(out.get_pixel(half - 1, 0), &image::Rgb([0, 0, 0]));
         assert_eq!(out.get_pixel(half, 0), &image::Rgb([255, 255, 255]));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn small_smooth_logo_is_not_blocky() {
+        let dir = std::env::temp_dir().join(format!("natsu-icon-smooth-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 100×100 horizontal gradient: hundreds of colors, so it is not pixel art.
+        let img = image::RgbImage::from_fn(100, 100, |x, _| image::Rgb([(x * 255 / 99) as u8, 80, 120]));
+        let src = dir.join("smooth.png");
+        img.save(&src).unwrap();
+        let out = square_icon(&src).unwrap().to_rgb8();
+        // Neighboring output pixels differ by at most a couple of levels (no 5px-wide steps).
+        let jump = (0..ICON_SIZE - 1)
+            .map(|x| (out.get_pixel(x, 10)[0] as i32 - out.get_pixel(x + 1, 10)[0] as i32).abs())
+            .max()
+            .unwrap();
+        assert!(jump <= 3, "blocky: jump {jump}");
         std::fs::remove_dir_all(dir).ok();
     }
 }
