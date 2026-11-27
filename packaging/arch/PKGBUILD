@@ -10,11 +10,11 @@ pkgdesc="Minecraft launcher for Linux with Modrinth mods and modpacks"
 arch=('x86_64')
 url="https://gitea.natsuchan.net/alexys/Natsupak"
 license=('MIT' 'OFL-1.1')
-depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'hicolor-icon-theme')
+depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'hicolor-icon-theme' 'xdg-desktop-portal')
 makedepends=('git' 'cargo' 'nodejs' 'npm')
 optdepends=(
   'gnome-keyring: Secret Service provider for Microsoft account tokens (or KWallet/KeePassXC)'
-  'xdg-desktop-portal: follow the desktop light/dark preference and GTK colors'
+  'xdg-desktop-portal-kde: Dolphin-style file pickers (any portal backend works); also lets the app follow the desktop light/dark preference'
   'gamemode: GameMode wrapper (gamemoderun)'
   'mangohud: FPS overlay wrapper'
   'nvidia-prime: prime-run wrapper for NVIDIA hybrid graphics'

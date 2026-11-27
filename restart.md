@@ -19,6 +19,7 @@
 - Image choosing: `IconPicker` is now a button (current image + "Change image…") opening `IconGallery` (upload tile first, then the library; Back/Choose; "Use the letter"; drag-and-drop; a path field for pasting, since the native file dialog cannot be changed). Added the missing `dialog:allow-save` capability (needed by Create logs.zip).
 - Window opacity: Settings → Appearance slider (40–100 % in steps of 10, kept in localStorage `ui.opacity`). The window is `transparent: true`; `--alpha`/`--bg-fill`/`--rail-fill` in `app.css` fade the page background, rail, headers; cards stay opaque. Needs a compositor.
 - The instance right-click menu is one global component (`InstanceContextMenu.svelte`, `app.openInstanceMenu(e, inst)`), now also on Home (cards and the last-played banner).
+- File pickers: `tauri-plugin-dialog` now uses the XDG portal backend (`xdg-portal` feature, no GTK dialog), so the desktop's chooser opens (the user's portals config sets `FileChooser=kde`, i.e. Dolphin). `xdg-desktop-portal` is now a hard dependency in the PKGBUILD; without a portal running, pickers fail. Not yet confirmed by opening a picker in the app.
 - **Next:** the user looks at the pages (Settings, Instance settings, Project, Mods tab, Browse, Home, Downloads, Accounts) and lists what still looks like a web page; fix from there.
 
 ## M7 packaging done (2026-11-27)
