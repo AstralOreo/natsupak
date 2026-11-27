@@ -63,6 +63,6 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
 
 ## Unknown / unverified
 - M1–M5 are marked ✅ in the spec; M6 is implemented but awaiting the user's review. The import/export dialogs have not been clicked through in the running desktop app (they type-check and build), and no imported pack has been launched yet.
-- Packaging (M7, untested as of 2026-11-27): `packaging/arch/PKGBUILD` (`natsupak-git`, builds with `tauri build --no-bundle` so the frontend is embedded), `packaging/linux/natsupak.desktop`, and the AppImage target in `tauri.conf.json`. Licence: MIT (`LICENSE`); the Fredoka font is OFL.
+- Packaging (M7, untested as of 2026-11-27): `packaging/arch/PKGBUILD` (`natsupak-git`, builds with `tauri build --no-bundle` so the frontend is embedded), `packaging/linux/natsupak.desktop`, and the AppImage target in `tauri.conf.json`. Licence: Unlicense (`LICENSE`, switched from MIT on 2026-11-27 to match the GitHub repo); the Fredoka font is OFL.
 
 - UI conventions: settings lists use `.set-head`/`.set-row` (label left, control right) from `app.css`; do not name a component class `.icon` (it collides with `btn icon`). Mod jar metadata is cached in `src-tauri/src/mods.rs` (`JAR_CACHE`, keyed by path, size, mtime).
