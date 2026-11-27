@@ -10,5 +10,8 @@ Milestones are from `docs/SPEC.md` §7. M1–M5 are done; M6 is implemented and 
 - **P2: M7 packaging.** Create `packaging/` with a PKGBUILD and an AppImage config.
 - **P3: Modpack extras:** record the source pack in `instance.toml` (spec §3 "source modpack") to allow updating a pack in place. Set `env` per file on export from the project's client/server sides.
 - **P3: Native Wayland for the game** (Minecraft currently runs through XWayland). This needs research into LWJGL/GLFW versions before offering it.
-- **P1: CurseForge support** (unblocked: the key is in the user's config as `curseforge_api_key`). Covers search/install alongside Modrinth and CurseForge modpack (`manifest.json`) import. For files with distribution disabled, open the CurseForge page and pick the file up from `~/Downloads`; don't build CDN URLs.
+- **P2: CurseForge support — blocked: waiting for a key with search access** (user decision, 2026-11-27).
+  - The current key (in the user's config as `curseforge_api_key`) gets 403 "API Key missing or invalid" on `GET /v1/mods/search` for every game. Every other endpoint returns 200: mods/files by id, `/v1/mods/files`, download-url, description, categories, `POST /v1/mods/featured`, `POST /v1/fingerprints/432`. The docs mention no search-specific permission.
+  - Once a new key works, test it with `curl -H "x-api-key: …" "https://api.curseforge.com/v1/mods/search?gameId=432&pageSize=1"` (expect 200).
+  - Plan: map CurseForge mods/files onto the existing Modrinth-shaped types so Browse, the project page, install and the Mods tab work with either source; identify installed files by fingerprint; check updates; import `manifest.json` modpacks. For files with distribution disabled, open the page and pick the file up from `~/Downloads`; don't build CDN URLs.
 - **P3: Mojang approval of the Azure app ID**, needed for Minecraft API access with Microsoft sign-in. This is an external dependency (see `docs/AZURE.md`).
