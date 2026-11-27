@@ -32,6 +32,8 @@
   let pickerOpen = $state(false);
 
   let target = $derived(browse.target);
+  /** The instance whose mod list this page was opened from. */
+  let origin = $derived(app.route.from ? app.instance(app.route.from) : undefined);
 
   $effect(() => {
     const id = app.route.id;
@@ -105,7 +107,11 @@
 
 <div class="page">
   <div class="top">
-    <button class="back" onclick={() => app.go({ view: "browse" })}><ChevronLeft size={16} /> Browse</button>
+    {#if origin}
+      <button class="back" onclick={() => app.openInstance(origin.id)}><ChevronLeft size={16} /> {origin.config.name}</button>
+    {:else}
+      <button class="back" onclick={() => app.go({ view: "browse" })}><ChevronLeft size={16} /> Browse</button>
+    {/if}
   </div>
 
   {#if error}

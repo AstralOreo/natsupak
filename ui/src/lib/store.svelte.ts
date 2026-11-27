@@ -35,6 +35,8 @@ export interface Route {
   view: View;
   id?: string;
   tab?: InstanceTab;
+  /** Instance to return to from a project page opened out of its mod list. */
+  from?: string;
 }
 
 export interface Task extends TaskProgress {

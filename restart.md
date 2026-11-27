@@ -11,6 +11,7 @@
 - Mods list: parsed jars are cached per file in memory (`mods.rs` `JAR_CACHE`), unknown jars are read on all cores, every instance is warmed in a background thread at startup, and `ModsTab` keeps the last list per instance (shown at once, refreshed behind it).
 - Link buttons on the project page were oversized because of a CSS class collision (`.icon` vs `btn icon`); fixed there and in `ModsTab`/`ContentTab` (now `.pic`/`.thumb`) and made 26 px.
 - Settings: stacked sections with label-left/control-right rows (`.set-row` in `app.css`), new in-game defaults editor (Video / Controls / Sound / Key bindings with `Slider.svelte`, `KeyBinding.svelte`, master "Customize the game's settings" switch, Reset to default; turning it off clears the template after a confirmation). `GameSettings` and `InstanceSettings` use the same row layout.
+- Mods tab: a mod's icon and name open its Modrinth project page when the file is known there (menu item too); Back on that page returns to the instance, and the page's install target is that instance.
 - **Next:** the user looks at the pages (Settings, Instance settings, Project, Mods tab, Browse, Home, Downloads, Accounts) and lists what still looks like a web page; fix from there.
 
 ## M7 packaging done (2026-11-27)

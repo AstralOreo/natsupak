@@ -111,6 +111,14 @@
     }
   }
 
+  /** The mod's Modrinth page, when the file is known there. */
+  function openProject(m: ModEntry) {
+    const id = tracked[m.file]?.project_id;
+    if (!id) return;
+    browse.targetId = inst.id;
+    app.go({ view: "project", id, from: inst.id });
+  }
+
   async function remove(m: ModEntry) {
     const ok = await ask(`Delete ${m.file} from ${inst.config.name}? Mods that depend on it may stop working.`, {
       title: `Remove ${m.name}?`,
@@ -232,7 +240,7 @@
               },
               {
                 label: "Open project page",
-                run: () => app.go({ view: "project", id: tracked[m.file].project_id! }),
+                run: () => openProject(m),
               },
             ]
           : []),
@@ -330,13 +338,31 @@
             />
           </span>
           <span class="mod" role="cell">
-            {#if m.icon}
-              <img class="thumb" src={m.icon} alt="" draggable="false" />
+            {#snippet pic()}
+              {#if m.icon}
+                <img class="thumb" src={m.icon} alt="" draggable="false" />
+              {:else}
+                <span class="thumb placeholder"><Package size={20} strokeWidth={1.5} /></span>
+              {/if}
+            {/snippet}
+            {#if tracked[m.file]?.project_id}
+              <button type="button" class="pic-btn" tabindex="-1" aria-hidden="true" onclick={() => openProject(m)}>
+                {@render pic()}
+              </button>
             {:else}
-              <span class="thumb placeholder"><Package size={20} strokeWidth={1.5} /></span>
+              {@render pic()}
             {/if}
             <span class="names">
-              <span class="name selectable" title={m.description ?? m.name}>{m.name}</span>
+              {#if tracked[m.file]?.project_id}
+                <button
+                  type="button"
+                  class="name name-btn"
+                  title="Open {m.name} on Modrinth"
+                  onclick={() => openProject(m)}>{m.name}</button
+                >
+              {:else}
+                <span class="name selectable" title={m.description ?? m.name}>{m.name}</span>
+              {/if}
               <span class="by dim">
                 {#if m.authors.length}by {m.authors.slice(0, 3).join(", ")}{/if}
                 {#if m.loader}<span class="chip">{loaderNames[m.loader]}</span>{/if}
@@ -545,6 +571,38 @@
   .name {
     font-weight: 600;
     font-size: 13.5px;
+  }
+
+  .pic-btn,
+  .name-btn {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .pic-btn {
+    display: flex;
+    flex: none;
+    border-radius: var(--radius);
+  }
+
+  .name-btn {
+    justify-self: start;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    font-size: 13.5px;
+    text-align: left;
+  }
+
+  .name-btn:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .by {
