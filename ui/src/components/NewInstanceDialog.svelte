@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "./Select.svelte";
   import { api, message } from "../lib/api";
   import { loaderNames } from "../lib/format";
   import { app } from "../lib/store.svelte";
@@ -91,15 +92,16 @@
       {#if loadError}
         <p class="err">Could not load versions: {loadError}</p>
       {:else if !versions}
-        <select disabled><option>Loading versions…</option></select>
+        <Select disabled value="" placeholder="Loading versions…" options={[]} />
       {:else}
-        <select bind:value={version}>
-          {#each shown as v (v.id)}
-            <option value={v.id}>
-              {v.id}{v.id === versions.latest_release ? " (latest)" : ""}{v.kind !== "release" ? ` — ${v.kind.replace("_", " ")}` : ""}
-            </option>
-          {/each}
-        </select>
+        <Select
+          bind:value={version}
+          label="Minecraft version"
+          options={shown.map((v) => ({
+            value: v.id,
+            label: `${v.id}${v.id === versions!.latest_release ? " (latest)" : ""}${v.kind !== "release" ? ` — ${v.kind.replace("_", " ")}` : ""}`,
+          }))}
+        />
       {/if}
     </label>
     <label class="check">

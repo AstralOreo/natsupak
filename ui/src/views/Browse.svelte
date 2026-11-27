@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import Select from "../components/Select.svelte";
   import {
     Axe,
     Blocks,
@@ -159,16 +160,18 @@
     {#snippet actions()}
       <label class="target">
         <span class="dim">Install to</span>
-        <select
+        <Select
           value={browse.targetId ?? ""}
-          onchange={(e) => (browse.targetId = e.currentTarget.value || null)}
-          aria-label="Target instance"
-        >
-          <option value="">Choose when installing</option>
-          {#each app.instances as i (i.id)}
-            <option value={i.id}>{i.config.name} ({i.config.minecraft_version} · {loaderLabel(i.config, false)})</option>
-          {/each}
-        </select>
+          onchange={(v) => (browse.targetId = v || null)}
+          label="Target instance"
+          options={[
+            { value: "", label: "Choose when installing" },
+            ...app.instances.map((i) => ({
+              value: i.id,
+              label: `${i.config.name} (${i.config.minecraft_version} · ${loaderLabel(i.config, false)})`,
+            })),
+          ]}
+        />
       </label>
     {/snippet}
   </GameHeader>
@@ -177,14 +180,13 @@
     <aside class="filters" aria-label="Filters">
       {#if !target}
         <h3>Game version</h3>
-        <select
+        <Select
           class="version"
           value={browse.gameVersion ?? ""}
-          onchange={(e) => (browse.gameVersion = e.currentTarget.value || null)}
-        >
-          <option value="">All versions</option>
-          {#each releases as v (v)}<option value={v}>{v}</option>{/each}
-        </select>
+          onchange={(v) => (browse.gameVersion = v || null)}
+          label="Game version"
+          options={[{ value: "", label: "All versions" }, ...releases.map((v) => ({ value: v, label: v }))]}
+        />
         {#if browse.type === "mod"}
           <h3>Mod loader</h3>
           <ul>
@@ -244,9 +246,11 @@
         </label>
         <label class="field">
           <span class="dim">Sort by</span>
-          <select bind:value={browse.sort}>
-            {#each sorts as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
-          </select>
+          <Select
+            bind:value={browse.sort}
+            label="Sort by"
+            options={sorts.map((s) => ({ value: s.id, label: s.label }))}
+          />
         </label>
         <span class="faint num count">{compact(browse.total)} results</span>
       </div>
@@ -346,7 +350,7 @@
     gap: var(--s2);
   }
 
-  .target select {
+  .target :global(.select) {
     max-width: 280px;
     height: 32px;
     border: 0;
@@ -377,7 +381,7 @@
     list-style: none;
   }
 
-  .version {
+  .filters :global(.version) {
     width: 100%;
     border: 0;
     background: var(--surface);
@@ -516,7 +520,7 @@
     gap: var(--s2);
   }
 
-  .field select {
+  .field :global(.select) {
     height: 34px;
     border: 0;
     background: var(--surface);

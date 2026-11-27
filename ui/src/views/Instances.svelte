@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "../components/Select.svelte";
   import {
     Copy,
     Eye,
@@ -134,11 +135,15 @@
     <span class="grow"></span>
     <label class="sort">
       <span class="dim">Sort by</span>
-      <select bind:value={sort}>
-        <option value="played">Last played</option>
-        <option value="name">Name</option>
-        <option value="version">Game version</option>
-      </select>
+      <Select
+        bind:value={sort}
+        label="Sort by"
+        options={[
+          { value: "played", label: "Last played" },
+          { value: "name", label: "Name" },
+          { value: "version", label: "Game version" },
+        ]}
+      />
     </label>
     <div class="toggle" role="radiogroup" aria-label="Layout">
       <button
@@ -248,7 +253,7 @@
     gap: var(--s2);
   }
 
-  .sort select {
+  .sort :global(.select) {
     height: 34px;
     border: 0;
     background: var(--surface);

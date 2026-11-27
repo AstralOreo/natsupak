@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "../components/Select.svelte";
   import IconPicker from "../components/IconPicker.svelte";
   import LoaderPicker from "../components/LoaderPicker.svelte";
   import { deleteInstance } from "../lib/actions";
@@ -105,9 +106,11 @@
       <div class="field">
         <label for="version">Minecraft version</label>
         <div class="row">
-          <select id="version" bind:value={form.config.minecraft_version}>
-            {#each versionOptions as v (v)}<option value={v}>{v}</option>{/each}
-          </select>
+          <Select
+            bind:value={form.config.minecraft_version}
+            label="Minecraft version"
+            options={versionOptions.map((v) => ({ value: v, label: v }))}
+          />
           <label class="check"><input type="checkbox" bind:checked={allVersions} /> Include snapshots</label>
         </div>
         <p class="help">Changing versions keeps your worlds, but opening a world in an older version can damage it.</p>
@@ -119,13 +122,15 @@
       </div>
       <label class="field">
         <span>Account</span>
-        <select
+        <Select
           value={form.config.default_account ?? ""}
-          onchange={(e) => (form.config.default_account = e.currentTarget.value || null)}
-        >
-          <option value="">Active account{app.activeAccount ? ` (${app.activeAccount.username})` : ""}</option>
-          {#each app.accounts.accounts as a (a.uuid)}<option value={a.uuid}>{a.username}</option>{/each}
-        </select>
+          onchange={(v) => (form.config.default_account = v || null)}
+          label="Account"
+          options={[
+            { value: "", label: `Active account${app.activeAccount ? ` (${app.activeAccount.username})` : ""}` },
+            ...app.accounts.accounts.map((a) => ({ value: a.uuid, label: a.username })),
+          ]}
+        />
       </label>
     </div>
   </section>

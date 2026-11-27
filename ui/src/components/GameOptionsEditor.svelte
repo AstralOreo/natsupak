@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "./Select.svelte";
   // Default in-game options for new instances (the options.txt template):
   // one list of sliders, switches and key bindings, like the game's own menus.
   import { TriangleAlert } from "@lucide/svelte";
@@ -104,10 +105,13 @@
         {#if others > 0}<span class="sub">{others} other option{others === 1 ? "" : "s"} are kept as they are.</span>{/if}
       </span>
       <div class="copy">
-        <select bind:value={source} aria-label="Instance">
-          <option value="">Choose an instance…</option>
-          {#each app.instances as i (i.id)}<option value={i.id}>{i.config.name}</option>{/each}
-        </select>
+        <Select
+          class="grow"
+          bind:value={source}
+          label="Instance"
+          placeholder="Choose an instance…"
+          options={app.instances.map((i) => ({ value: i.id, label: i.config.name }))}
+        />
         <button type="button" class="btn" disabled={!source || busy} onclick={capture}>Use</button>
       </div>
     </div>
@@ -139,9 +143,8 @@
     gap: var(--s2);
   }
 
-  .copy select {
+  .copy :global(.grow) {
     flex: 1;
-    min-width: 0;
   }
 
   .foot {

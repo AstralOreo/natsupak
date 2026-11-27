@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import Select from "./Select.svelte";
   import { api, message } from "../lib/api";
   import { loaderNames } from "../lib/format";
   import type { Loader, LoaderKind } from "../lib/types";
@@ -82,22 +83,20 @@
     {#if error}
       <p class="err">Could not load {loaderNames[kind]} versions: {error}</p>
     {:else if !builds}
-      <select disabled><option>Loading {loaderNames[kind]} versions…</option></select>
+      <Select disabled value="" placeholder="Loading {loaderNames[kind]} versions…" options={[]} />
     {:else if builds.length === 0}
       <p class="err">{loaderNames[kind]} is not available for Minecraft {minecraft}.</p>
     {:else}
       <div class="row">
-        <select
-          aria-label="{loaderNames[kind]} version"
-          value={loader?.version}
-          onchange={(e) => (loader = { kind: kind!, version: e.currentTarget.value })}
-        >
-          {#each shown as b (b.version)}
-            <option value={b.version}>
-              {b.display}{b.recommended ? " (recommended)" : ""}{b.stable ? "" : " — unstable"}
-            </option>
-          {/each}
-        </select>
+        <Select
+          label="{loaderNames[kind]} version"
+          value={loader?.version ?? ""}
+          onchange={(v) => (loader = { kind: kind!, version: v })}
+          options={shown.map((b) => ({
+            value: b.version,
+            label: `${b.display}${b.recommended ? " (recommended)" : ""}${b.stable ? "" : " — unstable"}`,
+          }))}
+        />
         {#if hiddenCount > 0 || showUnstable}
           <label class="check">
             <input type="checkbox" bind:checked={showUnstable} /> Show unstable
@@ -152,7 +151,7 @@
     gap: var(--s3);
   }
 
-  .row select {
+  .row :global(.select) {
     flex: 1;
   }
 

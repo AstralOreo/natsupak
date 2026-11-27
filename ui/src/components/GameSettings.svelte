@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "./Select.svelte";
   // Launch settings editor: Java and memory, Launch (wrappers, GPU,
   // environment) and Window. On Settings → Minecraft it edits the global
   // defaults. On an instance it gets `overrides` and `globals`: each group
@@ -207,13 +208,16 @@
         {#if showGpu && system}
           <label class="field">
             <span>Graphics card</span>
-            <select value={form.gpu ?? ""} onchange={(e) => (form.gpu = e.currentTarget.value || null)}>
-              <option value="">Default{system.gpus[0] ? ` (${gpuName(system.gpus[0])})` : ""}</option>
-              {#each system.gpus.filter((g) => !g.default) as g (g.slot)}
-                <option value={g.slot}>{gpuName(g)}</option>
-              {/each}
-              {#if gpuMissing && form.gpu}<option value={form.gpu}>Not present ({form.gpu})</option>{/if}
-            </select>
+            <Select
+              value={form.gpu ?? ""}
+              onchange={(v) => (form.gpu = v || null)}
+              label="Graphics card"
+              options={[
+                { value: "", label: `Default${system.gpus[0] ? ` (${gpuName(system.gpus[0])})` : ""}` },
+                ...system.gpus.filter((g) => !g.default).map((g) => ({ value: g.slot, label: gpuName(g) })),
+                ...(gpuMissing && form.gpu ? [{ value: form.gpu, label: `Not present (${form.gpu})` }] : []),
+              ]}
+            />
             {#if gpuMissing}
               <p class="warn">That graphics card is not connected; the default one is used until it is.</p>
             {:else}

@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import Select from "./Select.svelte";
   import { ArrowUp, Ellipsis, FolderOpen, LoaderCircle, Package, Pin, Plus, RefreshCw, Search } from "@lucide/svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
@@ -260,11 +261,15 @@
       <Search size={15} />
       <input type="search" placeholder="Search mods" bind:value={query} aria-label="Search mods" />
     </label>
-    <select bind:value={filter} aria-label="Show">
-      <option value="all">All mods ({mods.length})</option>
-      <option value="enabled">Enabled ({enabledCount})</option>
-      <option value="disabled">Disabled ({mods.length - enabledCount})</option>
-    </select>
+    <Select
+      bind:value={filter}
+      label="Show"
+      options={[
+        { value: "all", label: `All mods (${mods.length})` },
+        { value: "enabled", label: `Enabled (${enabledCount})` },
+        { value: "disabled", label: `Disabled (${mods.length - enabledCount})` },
+      ]}
+    />
     <span class="grow"></span>
     <button class="btn ghost icon" title="Refresh" aria-label="Refresh" onclick={load}><RefreshCw size={15} /></button>
     <button class="btn ghost" onclick={() => list && openFolder(list.dir)}><FolderOpen size={15} /> Open folder</button>
@@ -480,7 +485,7 @@
     outline: none;
   }
 
-  .toolbar select {
+  .toolbar :global(.select) {
     height: 32px;
     border: 0;
     background: var(--surface);
