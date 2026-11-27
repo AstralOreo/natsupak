@@ -1,6 +1,8 @@
 //! Modrinth browsing and instance content (milestone M4).
 
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
+
+use natsu_download::ProgressFn;
 
 use natsu_core::instance::Instance;
 use natsu_mods::{
@@ -87,10 +89,30 @@ pub async fn content_install(
     let data = state.data()?;
     let target = target(&state, &id)?;
     let mr = client(&state);
-    let task = state.next_task_id();
+    run_task(&app, &state, id, title, "content", move |progress| async move {
+        content::install(&mr, &data, &target, &requests, Some(progress)).await
+    })
+    .await
+}
 
-    let progress = {
-        let (app, id, title) = (app.clone(), id.clone(), title.clone());
+/// Runs a download-heavy job as a task: progress goes to Downloads as
+/// `task:progress`, it can be cancelled there, and `task:done` reports the end.
+pub(crate) async fn run_task<T, F, Fut>(
+    app: &AppHandle,
+    state: &AppState,
+    instance_id: String,
+    title: String,
+    stage: &str,
+    job: F,
+) -> CmdResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(ProgressFn) -> Fut,
+    Fut: Future<Output = natsu_core::Result<T>> + Send + 'static,
+{
+    let task = state.next_task_id();
+    let progress: ProgressFn = {
+        let (app, id, title, stage) = (app.clone(), instance_id.clone(), title, stage.to_owned());
         Arc::new(move |p: natsu_download::Progress| {
             let _ = app.emit(
                 "task:progress",
@@ -98,7 +120,7 @@ pub async fn content_install(
                     id: task,
                     instance_id: id.clone(),
                     title: title.clone(),
-                    stage: "content".into(),
+                    stage: stage.clone(),
                     done_files: p.done_files,
                     total_files: p.total_files,
                     done_bytes: p.done_bytes,
@@ -108,13 +130,13 @@ pub async fn content_install(
         })
     };
     progress(Default::default());
-    let handle = tokio::spawn(async move { content::install(&mr, &data, &target, &requests, Some(progress)).await });
+    let handle = tokio::spawn(job(progress));
     state.tasks.lock().unwrap().insert(task, handle.abort_handle());
     let result = handle.await;
     app.state::<AppState>().tasks.lock().unwrap().remove(&task);
 
     let (out, error, cancelled) = match result {
-        Ok(Ok(report)) => (Ok(report), None, false),
+        Ok(Ok(v)) => (Ok(v), None, false),
         Ok(Err(e)) => {
             let msg = e.to_string();
             (Err(CmdError(msg.clone())), Some(msg), false)
@@ -126,7 +148,7 @@ pub async fn content_install(
         "task:done",
         TaskDone {
             id: task,
-            instance_id: id,
+            instance_id,
             error,
             cancelled,
         },

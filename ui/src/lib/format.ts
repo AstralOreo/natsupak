@@ -56,6 +56,7 @@ export const stageLabel: Record<string, string> = {
   version: "Checking version",
   loader: "Installing mod loader",
   content: "Downloading content",
+  modpack: "Downloading modpack",
   libraries: "Libraries",
   assets: "Assets",
   java: "Java runtime",

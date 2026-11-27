@@ -304,12 +304,12 @@ pub struct Request {
     pub version_id: Option<String>,
 }
 
-fn cache_path(data: &DataDir, sha1: &str) -> PathBuf {
+pub(crate) fn cache_path(data: &DataDir, sha1: &str) -> PathBuf {
     data.cache().join("content").join(&sha1[..2.min(sha1.len())]).join(sha1)
 }
 
 /// Hard-links (or copies) a cached file to `dest`, replacing what's there.
-fn place(src: &Path, dest: &Path) -> Result<()> {
+pub(crate) fn place(src: &Path, dest: &Path) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;

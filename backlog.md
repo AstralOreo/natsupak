@@ -1,11 +1,13 @@
 # Backlog
 
-Milestones are taken from `docs/SPEC.md` §7. The status of items marked `Unknown` has not been verified yet.
+Milestones are from `docs/SPEC.md` §7. M1–M5 are done.
 
-- **P1: Confirm M4 status (Modrinth browse/install/deps/updates).** Code exists in `crates/natsu-mods` and `ui/src/components/ModsTab.svelte`. Done when dependency resolution, the update checker (bulk hash lookup, changelog, per-mod pin) and enable/disable work, and the spec is marked ✅.
-- **P1: M5 modpacks: `.mrpack` import/export.** No implementation found yet. Done when the launcher can import and export `modrinth.index.json` + `overrides/`.
+- **P1: Rename the remote to natsupak.** Blocked on the user: rename the repo in Gitea (Settings → Repository name). Then run `git remote set-url origin https://gitea.natsuchan.net/alexys/natsupak` and rename the local folder to `~/Projects/natsupak`.
+- **P1: Check M5 in the running app.** In `npm run tauri dev`: Import on My Instances, Export as modpack… in the instance menu, and progress and cancel in Downloads. Then launch an imported pack (e.g. Fabulously Optimized) to the main menu.
 - **P2: Produce mockups of the main screens before M6** (open item in the spec).
 - **P2: M6 UI polish, live GTK theme sync, Linux GPU/wrapper options** (prime-run, gamemoderun, mangohud, NVIDIA env vars).
 - **P2: M7 packaging.** Create `packaging/` with a PKGBUILD and an AppImage config.
+- **P3: Fix two clippy warnings in older code:** `crates/natsu-mods/src/content.rs:271` (use `contains`) and `:392` (needless clone).
+- **P3: Modpack extras:** record the source pack in `instance.toml` (spec §3 "source modpack") to allow updating a pack in place. Set `env` per file on export from the project's client/server sides.
 - **P3: CurseForge support.** Blocked: needs an API key. Includes `manifest.json` import.
 - **P3: Mojang approval of the Azure app ID**, needed for Minecraft API access with Microsoft sign-in. This is an external dependency (see `docs/AZURE.md`).

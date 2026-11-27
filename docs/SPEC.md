@@ -90,8 +90,8 @@ Left rail: Home, Instances, Browse, Downloads, Accounts, Settings.
 1. M1 core: manifests, download queue, launch vanilla with offline dev account.
 2. M2 auth: MS login, keyring, multi-account.
 3. M3 loaders: Fabric/Quilt then Forge/NeoForge. ✅ Profiles `versions/<mc>-<kind>-<ver>/` inherit from vanilla (merged like the vanilla launcher, child libraries replacing parent ones by group:artifact:classifier); Forge/NeoForge installers (legacy `versionInfo`, spec 0/1 with processors) run headless. Verified to the main menu: Fabric/Quilt/NeoForge 1.21.1, Forge 1.20.1, 1.12.2, 1.7.10.
-4. M4 mods: Modrinth browse/install/deps/updates.
-5. M5 modpacks: mrpack import/export.
+4. M4 mods: Modrinth browse/install/deps/updates. ✅ Required dependencies are installed and incompatible ones refused. Updates come from a bulk hash lookup and never move a file to a less stable channel. Per-file pins, `.disabled` toggling, and a shared cache of hard links by SHA-1.
+5. M5 modpacks: mrpack import/export. ✅ `natsu-mods::mrpack`. Import resolves the loader to its full build and refuses paths that escape the game folder, skips server-only files, and removes the half-made instance on failure. Export links content Modrinth knows by hash and bundles the rest plus the chosen folders. Round-trip checked against Fabulously Optimized 6.5.0 (identical index).
 6. M6 UI polish, GTK theme sync, Linux GPU/wrapper options.
 7. M7 packaging: PKGBUILD, AppImage.
 

@@ -1,6 +1,6 @@
 // Instance actions shared by the context menu and the detail page.
 
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask, open } from "@tauri-apps/plugin-dialog";
 import { api, message } from "./api";
 import { app } from "./store.svelte";
 import type { Instance } from "./types";
@@ -25,4 +25,22 @@ export async function deleteInstance(inst: Instance): Promise<boolean> {
 
 export function openFolder(path: string) {
   api.openPath(path).catch((e) => app.error(message(e)));
+}
+
+/** Picks a `.mrpack` and creates an instance from it; progress shows in Downloads. */
+export async function importModpack() {
+  const path = await open({
+    title: "Import a Modrinth modpack",
+    filters: [{ name: "Modrinth modpack", extensions: ["mrpack"] }],
+  });
+  if (typeof path !== "string") return;
+  app.info("Importing modpack… Progress is shown in Downloads.");
+  try {
+    const r = await api.packImport(path);
+    await app.refreshInstances();
+    app.info(`Imported ${r.name}`, { label: "Open", run: () => app.openInstance(r.instance_id) });
+  } catch (e) {
+    const msg = message(e);
+    if (msg !== "Cancelled") app.error(`Import failed: ${msg}`);
+  }
 }

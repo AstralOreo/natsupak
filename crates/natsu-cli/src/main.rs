@@ -65,6 +65,11 @@ enum Cmd {
     List,
     /// Save the Azure app client ID used for Microsoft sign-in (docs/AZURE.md)
     ClientId { id: String },
+    /// Import or export Modrinth modpacks (.mrpack)
+    Pack {
+        #[command(subcommand)]
+        command: PackCmd,
+    },
     /// Search, install and update Modrinth content in an instance
     Mods {
         #[command(subcommand)]
@@ -109,6 +114,33 @@ enum ModsCmd {
     Updates { instance: String },
     /// Apply all available updates
     Update { instance: String },
+}
+
+#[derive(Subcommand)]
+enum PackCmd {
+    /// Create a new instance from a .mrpack file
+    Import {
+        file: PathBuf,
+        /// Instance name (default: the pack's name)
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Write an instance to a .mrpack file
+    Export {
+        instance: String,
+        out: PathBuf,
+        /// Pack name (default: the instance's name)
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long, default_value = "1.0.0")]
+        version: String,
+        #[arg(long)]
+        summary: Option<String>,
+        /// Paths in the game folder to bundle (repeatable; default: config,
+        /// defaultconfigs, kubejs, scripts, options.txt, servers.dat)
+        #[arg(long = "include", value_name = "PATH")]
+        include: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -160,6 +192,7 @@ async fn main() -> Result<()> {
         Cmd::Init { .. } | Cmd::ClientId { .. } => unreachable!(),
         Cmd::Account { command } => account(&auth(), command).await?,
         Cmd::Mods { command } => mods(&dl, &data, command).await?,
+        Cmd::Pack { command } => pack(&dl, &data, command).await?,
         Cmd::Versions { all, limit } => {
             let manifest = fetch_manifest(&dl, &data).await?;
             println!("latest release: {}  snapshot: {}", manifest.latest.release, manifest.latest.snapshot);
@@ -330,6 +363,63 @@ async fn mods(dl: &Downloader, data: &DataDir, cmd: ModsCmd) -> Result<()> {
             for i in report.installed {
                 println!("updated {} to {}", i.title, i.version_number);
             }
+        }
+    }
+    Ok(())
+}
+
+async fn pack(dl: &Downloader, data: &DataDir, cmd: PackCmd) -> Result<()> {
+    use natsu_mods::{Modrinth, mrpack};
+    let mr = Modrinth::new(dl.clone());
+    match cmd {
+        PackCmd::Import { file, name } => {
+            let progress: natsu_download::ProgressFn = std::sync::Arc::new(|p| {
+                eprint!("\r    {}/{} files   ", p.done_files, p.total_files);
+                if p.done_files == p.total_files {
+                    eprintln!();
+                }
+            });
+            let r = mrpack::import(&mr, data, &file, name.as_deref(), Some(progress)).await?;
+            let loader = r
+                .loader
+                .as_ref()
+                .map(|l| format!(" + {} {}", l.kind.display_name(), l.short_version(&r.minecraft)))
+                .unwrap_or_default();
+            println!(
+                "Imported `{}` as instance `{}` ({}{loader}): {} downloads, {} override files",
+                r.name, r.instance_id, r.minecraft, r.downloaded, r.overrides
+            );
+            for s in r.skipped {
+                println!("skipped server-only {s}");
+            }
+        }
+        PackCmd::Export {
+            instance,
+            out,
+            name,
+            version,
+            summary,
+            include,
+        } => {
+            let inst = Instance::load(data, &instance)?;
+            let include = if include.is_empty() {
+                mrpack::DEFAULT_INCLUDES.iter().map(|s| s.to_string()).collect()
+            } else {
+                include
+            };
+            let opts = mrpack::ExportOptions {
+                name: name.unwrap_or_else(|| inst.config.name.clone()),
+                version,
+                summary,
+                include,
+            };
+            let r = mrpack::export(&mr, &inst, &out, &opts).await?;
+            println!(
+                "Wrote {}: {} Modrinth downloads, {} bundled files",
+                out.display(),
+                r.linked,
+                r.overrides
+            );
         }
     }
     Ok(())

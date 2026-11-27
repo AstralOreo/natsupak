@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { LayoutGrid, List, Plus, Search } from "@lucide/svelte";
+  import { FileDown, LayoutGrid, List, Plus, Search } from "@lucide/svelte";
   import ContextMenu, { type MenuItem } from "../components/ContextMenu.svelte";
   import GameHeader from "../components/GameHeader.svelte";
   import InstanceCard from "../components/InstanceCard.svelte";
   import NewInstanceDialog from "../components/NewInstanceDialog.svelte";
-  import { deleteInstance, openFolder } from "../lib/actions";
+  import { deleteInstance, importModpack, openFolder } from "../lib/actions";
   import { app } from "../lib/store.svelte";
   import type { Instance } from "../lib/types";
 
@@ -72,6 +72,7 @@
 <div class="page">
   <GameHeader active="instances">
     {#snippet actions()}
+      <button class="btn" onclick={importModpack} title="Import a Modrinth .mrpack"><FileDown size={15} /> Import</button>
       <button class="btn primary" onclick={() => (creating = true)}><Plus size={15} /> Create Instance</button>
     {/snippet}
   </GameHeader>

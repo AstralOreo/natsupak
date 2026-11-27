@@ -16,7 +16,10 @@ import type {
   AccountsFile,
   Config,
   Content,
+  ExportCandidate,
+  ExportReport,
   IconInfo,
+  ImportReport,
   Instance,
   InstanceConfig,
   Loader,
@@ -24,6 +27,7 @@ import type {
   LoaderVersion,
   LoginCode,
   ModsList,
+  PackExport,
   SystemTheme,
   ThemeMode,
   VersionList,
@@ -75,6 +79,9 @@ export const api = {
   contentRemove: (id: string, folder: string, file: string) => invoke<void>("content_remove", { id, folder, file }),
   contentSetPinned: (id: string, folder: string, file: string, pinned: boolean) =>
     invoke<void>("content_set_pinned", { id, folder, file, pinned }),
+  packImport: (path: string, name: string | null = null) => invoke<ImportReport>("pack_import", { path, name }),
+  packExportCandidates: (id: string) => invoke<ExportCandidate[]>("pack_export_candidates", { id }),
+  packExport: (e: PackExport) => invoke<ExportReport>("pack_export", { ...e }),
 
   listAccounts: () => invoke<AccountsFile>("list_accounts"),
   startLogin: () => invoke<LoginCode>("start_login"),

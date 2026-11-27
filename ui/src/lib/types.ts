@@ -335,3 +335,36 @@ export interface InstallReport {
   }[];
   notes: string[];
 }
+
+// Modpacks (.mrpack)
+
+export interface ImportReport {
+  instance_id: string;
+  name: string;
+  minecraft: string;
+  loader: Loader | null;
+  downloaded: number;
+  overrides: number;
+  /** Server-only files left out. */
+  skipped: string[];
+}
+
+export interface ExportCandidate {
+  path: string;
+  is_dir: boolean;
+  suggested: boolean;
+}
+
+export interface ExportReport {
+  linked: number;
+  overrides: number;
+}
+
+export interface PackExport {
+  id: string;
+  path: string;
+  name: string;
+  version: string;
+  summary: string | null;
+  include: string[];
+}

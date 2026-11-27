@@ -1,6 +1,6 @@
 [package]
 name = "natsu-mods"
-description = "Modrinth client, dependency resolution, content install/update with a shared cache"
+description = "Modrinth client, dependency resolution, content install/update with a shared cache, mrpack import/export"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,9 @@ publish.workspace = true
 [dependencies]
 natsu-core.workspace = true
 natsu-download.workspace = true
+natsu-loaders.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+zip.workspace = true

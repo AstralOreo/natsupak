@@ -4,6 +4,7 @@
   import Console from "../components/Console.svelte";
   import ContentTab from "../components/ContentTab.svelte";
   import ContextMenu, { type MenuItem } from "../components/ContextMenu.svelte";
+  import ExportPackDialog from "../components/ExportPackDialog.svelte";
   import InstanceIcon from "../components/InstanceIcon.svelte";
   import ModsTab from "../components/ModsTab.svelte";
   import PlayButton from "../components/PlayButton.svelte";
@@ -15,6 +16,7 @@
   let inst = $derived(app.instance(app.route.id));
   let tab = $derived<InstanceTab>(app.route.tab ?? "mods");
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  let exporting = $state(false);
 
   // Settings is reached from the gear button, not the tab strip.
   const tabs: { id: InstanceTab; label: string }[] = [
@@ -43,6 +45,7 @@
         { label: "Instance settings", run: () => go("settings") },
         { label: "Open game folder", run: () => openFolder(i.game_dir) },
         { label: "View logs", run: () => go("logs") },
+        { label: "Export as modpack…", run: () => (exporting = true) },
         { label: "Delete instance…", danger: true, disabled: i.state !== "idle", run: () => deleteInstance(i) },
       ],
     };
@@ -131,6 +134,10 @@
 
 {#if menu}
   <ContextMenu {...menu} onclose={() => (menu = null)} />
+{/if}
+
+{#if inst}
+  <ExportPackDialog bind:open={exporting} instance={inst} />
 {/if}
 
 <style>

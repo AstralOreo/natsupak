@@ -6,6 +6,7 @@ mod instances;
 mod launch;
 mod loaders;
 mod modrinth;
+mod modpacks;
 mod mods;
 mod settings;
 mod state;
@@ -75,6 +76,9 @@ fn main() {
             modrinth::content_install,
             modrinth::content_remove,
             modrinth::content_set_pinned,
+            modpacks::pack_import,
+            modpacks::pack_export_candidates,
+            modpacks::pack_export,
             launch::launch_instance,
             launch::stop_instance,
             launch::cancel_task,

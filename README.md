@@ -17,6 +17,8 @@ cargo run -p natsu-cli -- create "My World" release   # or an exact id, e.g. 1.1
 cargo run -p natsu-cli -- create "Modded" 1.21.1 --loader fabric   # fabric|quilt|forge|neoforge[:version]
 cargo run -p natsu-cli -- loaders forge 1.20.1        # list loader builds
 cargo run -p natsu-cli -- launch my-world [--account <name>] [--dry-run]
+cargo run -p natsu-cli -- pack import pack.mrpack [--name "My Pack"]   # new instance from a Modrinth modpack
+cargo run -p natsu-cli -- pack export my-world out.mrpack [--version 1.0.0] [--include config ...]
 ```
 
 Tokens are stored in the Secret Service keyring (GNOME Keyring, KWallet, …);
@@ -30,6 +32,14 @@ headless (their processors) with the Mojang Java runtime. On distributions that
 ship zlib-ng (CachyOS, Fedora 40+) Forge's output checksums never match, even
 with Forge's own installer; the launcher logs a warning and continues, since the
 jars are equivalent.
+
+Modpacks: importing creates a new instance (a name that is taken gets " (2)" added).
+Server-only files are skipped, and `overrides/` then `client-overrides/` are copied
+into the game folder. Exporting links the enabled mods, resource packs and shaders
+that Modrinth knows by hash. Other enabled content, plus `config`, `defaultconfigs`,
+`kubejs`, `scripts`, `options.txt` and `servers.dat` (or the `--include` paths), is
+bundled. Disabled files are left out. In the app, use **Import** on My Instances and
+**Export as modpack…** in an instance's ⋯ menu.
 
 Desktop app: `cd ui && npm install && npm run tauri dev` (or `npm run tauri build`
 for `target/release/natsupak`).
