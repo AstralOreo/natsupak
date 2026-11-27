@@ -332,7 +332,7 @@
               <span class="icon placeholder"><Package size={20} strokeWidth={1.5} /></span>
             {/if}
             <span class="names">
-              <span class="name" title={m.description ?? m.name}>{m.name}</span>
+              <span class="name selectable" title={m.description ?? m.name}>{m.name}</span>
               <span class="by dim">
                 {#if m.authors.length}by {m.authors.slice(0, 3).join(", ")}{/if}
                 {#if m.loader}<span class="chip">{loaderNames[m.loader]}</span>{/if}

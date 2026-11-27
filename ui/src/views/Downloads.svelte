@@ -75,7 +75,7 @@
             {#if t.cancelled}
               <span class="faint">Cancelled</span>
             {:else if t.error}
-              <span class="err selectable" title={t.error}>Failed: {t.error}</span>
+              <span class="err" title={t.error}>Failed: {t.error}</span>
             {:else}
               <span class="dim num">{t.total_bytes ? bytes(t.total_bytes) : "Up to date"}</span>
             {/if}

@@ -97,9 +97,25 @@ body,
   margin: 0;
 }
 
+/* An app, not a page: nothing is selectable or draggable unless it is
+   `.selectable` (mod names, logs) or a form field. */
 body {
   overflow: hidden;
   user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+img,
+a {
+  -webkit-user-drag: none;
+}
+
+input,
+textarea,
+[contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 h1,
@@ -147,6 +163,8 @@ h3 {
 
 .selectable {
   user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 :focus-visible {

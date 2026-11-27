@@ -37,6 +37,10 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
   - Mascot + "Natsu**pak**" wordmark lockup on the first-run screen (`ui/src/assets/mascot.webp`, 512px).
   - Font: Fredoka (variable, latin subset, SIL OFL; `ui/src/assets/fonts/`) for h1–h3, `.btn`, tabs and `.brand`. Body text stays on the system font.
   - Brand palette: cream `#fbf1e8`, pink `#f6c6b8`, brown `#3b2420`, red `#c0283a`, light red `#f6a1a8`. The UI accent is still the old orange.
+- Native feel (user requirement, 2026-11-27): no browser behaviour.
+  - Devtools are off in all builds (`devtools: false` in `tauri.conf.json`).
+  - `ui/src/lib/native.ts` blocks the webview context menu (except in text fields), browser shortcuts (inspector, reload, print, find, source, zoom, history, select-all outside fields), dragging images and links, and Ctrl+wheel zoom.
+  - Text is selectable **only** in mod names (`ModsTab`), the log console and form fields, via the `.selectable` class. Don't add `.selectable` elsewhere; offer a Copy button instead.
 - WebKitGTK DMA-BUF rendering is left on (since 2026-11-27); forcing it off made scrolling laggy. `WEBKIT_DISABLE_DMABUF_RENDERER=1` is the documented fallback for a blank window.
 - `.mrpack` import refuses index paths that are absolute or contain `..`, and skips override entries that escape the folder or are symlinks. It only uses HTTPS download URLs, verified by SHA-1. Export leaves out disabled files.
 

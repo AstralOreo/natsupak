@@ -15,7 +15,9 @@
         "label": "main",
         "title": "Natsupak",
         "width": 1240,
-        "height": 800
+        "height": 800,
+        "devtools": false,
+        "zoomHotkeysEnabled": false
       }
     ],
     "security": {

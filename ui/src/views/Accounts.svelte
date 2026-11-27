@@ -96,7 +96,7 @@
           <Avatar account={a} size={40} />
           <div class="who">
             <h3>{a.username}</h3>
-            <span class="faint num selectable">{a.uuid}</span>
+            <span class="faint num">{a.uuid}</span>
           </div>
           <span class="dim">{a.last_used ? `Played ${ago(a.last_used).toLowerCase()}` : "Not used yet"}</span>
           {#if active}
@@ -113,14 +113,14 @@
 
 <Modal bind:open={signingIn} title="Sign in with Microsoft" onclose={closeLogin}>
   {#if loginError}
-    <p class="err selectable">{loginError}</p>
+    <p class="err">{loginError}</p>
   {:else if !code}
     <p class="dim">Requesting a sign-in code…</p>
   {:else}
     {@const c = code}
     <p>Open the Microsoft sign-in page and enter this code:</p>
     <div class="code">
-      <span class="num selectable">{c.user_code}</span>
+      <span class="num">{c.user_code}</span>
       <button
         class="btn ghost icon"
         aria-label="Copy code"

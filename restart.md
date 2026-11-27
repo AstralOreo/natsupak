@@ -9,6 +9,7 @@
   - The N monogram is the app icon and rail logo, centred on the N (not the tail), as the user asked.
   - The mascot + wordmark lockup is on the first-run screen.
   - Fredoka is used for headings, buttons and tabs.
+- **Native feel:** removed the inspector, the browser context menu and browser shortcuts, plus dragging and selection everywhere except mod names and logs (`lib/native.ts`, `app.css`, `tauri.conf.json`).
 - **Checks:** `cargo test --workspace` 50 passed + the icon tests; `npm run check` 0/0; `npm run build` OK; dev app logs clean.
 - **Not seen by the user yet:** the first-run lockup appears only before a data folder is chosen. To preview it, run with a temporary `XDG_CONFIG_HOME`.
 

@@ -147,7 +147,7 @@
     </div>
     <div class="fields">
       <div class="row">
-        <code class="path selectable">{app.config?.data_dir}</code>
+        <code class="path">{app.config?.data_dir}</code>
       </div>
       <div class="row">
         <button type="button" class="btn" onclick={changeDataDir}>Change folder…</button>
@@ -222,7 +222,7 @@
     </div>
     <div class="fields">
       <p class="dim">Natsupak 0.1.0</p>
-      <p class="help selectable">Settings file: {app.config?.config_path}</p>
+      <p class="help">Settings file: {app.config?.config_path}</p>
     </div>
   </section>
 

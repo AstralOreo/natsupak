@@ -6,7 +6,7 @@
 <div class="toasts" role="status" aria-live="polite">
   {#each app.toasts as t (t.id)}
     <div class="toast" class:error={t.kind === "error"}>
-      <p class="selectable">{t.text}</p>
+      <p>{t.text}</p>
       {#if t.action}
         {@const action = t.action}
         <button
