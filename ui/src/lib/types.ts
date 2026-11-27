@@ -49,6 +49,23 @@ export interface InstanceConfig {
   java: JavaSettings;
   resolution: Resolution | null;
   env: Record<string, string>;
+  /** PCI address of the GPU to render on; the default GPU when unset. */
+  gpu?: string | null;
+}
+
+export interface Gpu {
+  slot: string;
+  vendor: string;
+  name: string | null;
+  driver: string | null;
+  default: boolean;
+}
+
+export interface SystemInfo {
+  /** Wrapper command → installed. */
+  wrappers: Record<string, boolean>;
+  /** Default GPU first. */
+  gpus: Gpu[];
 }
 
 export interface Instance {
@@ -180,7 +197,7 @@ export interface ModsList {
   mods: ModEntry[];
 }
 
-export type ThemeMode = "system" | "dark" | "light";
+export type ThemeMode = "natsupak" | "system" | "dark" | "light";
 
 /** Desktop GTK theme colors (CSS strings); missing fields keep built-ins. */
 export interface SystemTheme {

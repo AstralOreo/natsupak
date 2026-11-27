@@ -1,7 +1,8 @@
-// Applies the desktop's GTK colors (from the backend's theme watcher) to the
-// UI's CSS variables, live. The launcher palette in app.css stays as the
-// fallback for anything the theme does not define, and as the "dark" and
-// "light" choices.
+// Picks the UI palette. "natsupak" (the default) is the brand palette from
+// app.css in light or dark, following the desktop's preference; "dark" and
+// "light" force one. "system" applies the desktop's GTK colors (from the
+// backend's theme watcher) to the CSS variables, live, with the brand
+// palette as the fallback for anything the theme does not define.
 
 import { listen } from "@tauri-apps/api/event";
 import { api, message } from "./api";
@@ -73,7 +74,7 @@ export function themeVars(t: SystemTheme): Record<string, string> {
 const media = window.matchMedia("(prefers-color-scheme: light)");
 
 class ThemeStore {
-  mode = $state<ThemeMode>("system");
+  mode = $state<ThemeMode>("natsupak");
   system = $state<SystemTheme | null>(null);
 
   /** Sets the scheme right away (no flash), then loads and follows the theme. */
@@ -108,13 +109,13 @@ class ThemeStore {
   apply() {
     const root = document.documentElement;
     for (const k of VARS) root.style.removeProperty(k);
-    if (this.mode !== "system") {
+    if (this.mode === "dark" || this.mode === "light") {
       root.dataset.scheme = this.mode;
       return;
     }
     const t = this.system;
     root.dataset.scheme = t?.scheme ?? (media.matches ? "light" : "dark");
-    if (t) for (const [k, val] of Object.entries(themeVars(t))) root.style.setProperty(k, val);
+    if (this.mode === "system" && t) for (const [k, val] of Object.entries(themeVars(t))) root.style.setProperty(k, val);
   }
 }
 

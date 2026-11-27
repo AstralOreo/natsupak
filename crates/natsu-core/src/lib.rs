@@ -14,6 +14,7 @@ pub mod logs;
 pub mod manifest;
 pub mod natives;
 pub mod paths;
+pub mod system;
 pub mod version;
 
 pub use error::{Error, Result};

@@ -1,17 +1,17 @@
 # Restart
 
 ## Current state (2026-11-27)
-- **M5 done:** `.mrpack` import/export. Core in `natsu-mods/src/mrpack.rs`, the `natsu pack` CLI, Tauri `modpacks.rs`, and the UI (Import button, Export dialog). Tested end to end against Fabulously Optimized 6.5.0.
-- **Rename:** the remote is now `https://gitea.natsuchan.net/alexys/Natsupak`. The legacy `natsu-launcher` shims are removed. The local folder is still `~/Projects/NatsuLauncher` (see backlog).
-- **Icons:** stored at 512px and pinned edge to edge (the user reported pixellated icons that didn't fill their tile).
-- **Scroll lag:** the forced `WEBKIT_DISABLE_DMABUF_RENDERER=1` was removed. The user confirmed scrolling is smoother and the window renders on Hyprland + Intel.
-- **Branding** from the user's design board:
-  - The N monogram is the app icon and rail logo, centred on the N (not the tail), as the user asked.
-  - The mascot + wordmark lockup is on the first-run screen.
-  - Fredoka is used for headings, buttons and tabs.
-- **Native feel:** removed the inspector, the browser context menu and browser shortcuts, plus dragging and selection everywhere except mod names and logs (`lib/native.ts`, `app.css`, `tauri.conf.json`).
-- **Checks:** `cargo test --workspace` 50 passed + the icon tests; `npm run check` 0/0; `npm run build` OK; dev app logs clean.
-- **Not seen by the user yet:** the first-run lockup appears only before a data folder is chosen. To preview it, run with a temporary `XDG_CONFIG_HOME`.
+- **M6 implemented, awaiting the user's review:**
+  - Theme: new default mode "Natsupak" (brand palette, light/dark follows the desktop), plus Desktop colors and forced Natsupak dark/light. The user's config was switched to `natsupak`.
+  - GPU picker per instance (`natsu_core::system`, `InstanceConfig.gpu`).
+  - Wrappers: missing ones are greyed out, and a launch with one is refused with a clear message.
+  - Copy buttons for errors and paths.
+  - The two old clippy warnings are fixed.
+- **Earlier today:** M5 (`.mrpack`), the rename to Natsupak, sharper icons, GPU rendering kept on (smoother scrolling), the new branding, and the native-app feel.
+- **Checks:**
+  - `cargo test --workspace` 54 passed, 1 ignored; clippy clean; `npm run check` 0/0; `npm run build` OK.
+  - CLI dry runs against a throwaway data folder: a missing wrapper is refused; `gpu` → `DRI_PRIME=pci-0000_00_02_0`; an absent GPU warns and uses the default; an installed wrapper with args is accepted.
+- **Not verified:** the GPU picker UI (only one GPU on this machine), the theme on a light desktop, and a real game launch since these changes.
 
 ## Next action
-Get the user's feedback on the new branding in the running dev app. Then decide whether to bring the brand palette into the UI theme (backlog P2).
+Get the user's review of M6 in `npm run tauri dev`, fix what comes up, then start M7 (packaging: PKGBUILD + AppImage).

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyButton from "../components/CopyButton.svelte";
   import { X } from "@lucide/svelte";
   import { api, message } from "../lib/api";
   import { bytes, count, duration, stageLabel } from "../lib/format";
@@ -76,6 +77,7 @@
               <span class="faint">Cancelled</span>
             {:else if t.error}
               <span class="err" title={t.error}>Failed: {t.error}</span>
+              <CopyButton text={t.error} label="Copy error" size={13} />
             {:else}
               <span class="dim num">{t.total_bytes ? bytes(t.total_bytes) : "Up to date"}</span>
             {/if}

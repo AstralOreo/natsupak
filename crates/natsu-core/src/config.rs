@@ -20,8 +20,8 @@ pub struct Config {
     /// this name instead of a Microsoft account (spec §8).
     #[serde(default)]
     pub dev_offline_account: Option<String>,
-    /// UI colors: follow the desktop's GTK theme (default) or use the
-    /// launcher's own palette.
+    /// UI colors: the Natsupak palette (default; light/dark follows the
+    /// desktop), the desktop's GTK colors, or the palette forced dark/light.
     #[serde(default)]
     pub theme: ThemeMode,
 }
@@ -29,10 +29,14 @@ pub struct Config {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
-    /// Live colors from the GTK theme and XDG settings portal.
+    /// The Natsupak palette, light or dark following the desktop preference.
     #[default]
+    Natsupak,
+    /// Live colors from the GTK theme and XDG settings portal.
     System,
+    /// The Natsupak palette, always dark.
     Dark,
+    /// The Natsupak palette, always light.
     Light,
 }
 

@@ -19,7 +19,7 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
 - `src-tauri/`: Tauri IPC commands. `modrinth.rs::run_task` is the shared runner for cancellable download tasks (emits `task:progress`/`task:done`), and `modpacks.rs` holds the pack commands. `ui/`: the Svelte frontend.
 
 ## Commands
-- Tests: `cargo test --workspace` (2026-11-27: 50 passed, 1 ignored). Lint: `cargo clippy --workspace --all-targets`.
+- Tests: `cargo test --workspace` (2026-11-27: 54 passed, 1 ignored). Clippy is clean. Lint: `cargo clippy --workspace --all-targets`.
 - CLI against a throwaway data folder: `NATSU_DATA_DIR=<dir> target/debug/natsu …`.
 - CLI: `cargo run -p natsu-cli -- <cmd>` (see README).
 - Desktop: `cd ui && npm install && npm run tauri dev`. Release build: `npm run tauri build` → `target/release/natsupak`.
@@ -36,7 +36,13 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
   - App/window icon and rail logo: the "N monogram" (`ui/public/logo.svg`, pink colourway), centred on the N itself with the tail ignored. The PNGs in `src-tauri/icons/` are rendered from it with `rsvg-convert`.
   - Mascot + "Natsu**pak**" wordmark lockup on the first-run screen (`ui/src/assets/mascot.webp`, 512px).
   - Font: Fredoka (variable, latin subset, SIL OFL; `ui/src/assets/fonts/`) for h1–h3, `.btn`, tabs and `.brand`. Body text stays on the system font.
-  - Brand palette: cream `#fbf1e8`, pink `#f6c6b8`, brown `#3b2420`, red `#c0283a`, light red `#f6a1a8`. The UI accent is still the old orange.
+  - Brand palette: cream `#fbf1e8`, pink `#f6c6b8`, brown `#3b2420`, red `#c0283a`, light red `#f6a1a8`.
+- Theme (user decision, 2026-11-27, "brand by default"):
+  - `ThemeMode::Natsupak` is the default (brand palette; light/dark follows the desktop). `System` = live GTK colors. `Dark`/`Light` = the brand palette forced.
+  - Dark accent is pink `#f6c6b8` on brown ink; light accent is brown `#3b2420` on cream. Red is reserved for danger and the wordmark.
+  - The user's own config was switched from `system` to `natsupak` (backup in the session scratchpad).
+- Launch options: `natsu_core::system` lists GPUs (sysfs + `pci.ids`) and finds programs on PATH. `InstanceConfig.gpu` is a PCI slot, turned into env vars at launch (instance `env` overrides them). `build_command` refuses to start when the first wrapper word or a known wrapper (`KNOWN_WRAPPERS`) is missing, and reports an absent GPU as `GameCommand.warnings`.
+- Copying: `CopyButton.svelte` is the way to make text copyable (toasts, download errors, sign-in errors, settings paths). Text selection stays limited to mod names and logs.
 - Native feel (user requirement, 2026-11-27): no browser behaviour.
   - Devtools are off in all builds (`devtools: false` in `tauri.conf.json`).
   - `ui/src/lib/native.ts` blocks the webview context menu (except in text fields), browser shortcuts (inspector, reload, print, find, source, zoom, history, select-all outside fields), dragging images and links, and Ctrl+wheel zoom.
@@ -49,5 +55,5 @@ Natsupak: a Minecraft launcher for Linux, for private use (CachyOS/Arch is the m
 - Commit and push at the end of every work cycle (see CLAUDE.md).
 
 ## Unknown / unverified
-- M1–M5 are marked ✅ in the spec. The import/export dialogs have not been clicked through in the running desktop app (they type-check and build), and no imported pack has been launched yet.
+- M1–M5 are marked ✅ in the spec; M6 is implemented but awaiting the user's review. The import/export dialogs have not been clicked through in the running desktop app (they type-check and build), and no imported pack has been launched yet.
 - `packaging/` (PKGBUILD, AppImage) does not exist yet.

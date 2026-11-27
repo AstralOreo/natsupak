@@ -15,7 +15,7 @@ Private-use Minecraft launcher in Rust. Compatible with Modrinth (v1) and CurseF
 | v1 features | Instances, mod browser/installer, modpack import/export (.mrpack), Java management |
 | Mod behavior | Dependency resolution, update checker + changelogs, hash verification + shared cache, parallel downloads with progress UI |
 | Layout | Left icon rail + main content; dense instance cards (CurseForge-like), modern and clean |
-| Theme | Follows system GTK theme live (colors, accent, dark/light) via XDG settings portal, exposed as CSS variables |
+| Theme | Natsupak brand palette by default (light/dark follows the desktop); optional mode that follows the system GTK theme live (colors, accent, dark/light) via the XDG settings portal; all exposed as CSS variables |
 | Instance page | Mods, Logs & console, Worlds/screenshots/resource+shader packs, Settings |
 | Data dir | Chosen by user on first run (stored in `~/.config/natsupak/config.toml`) |
 | Packaging | AppImage + PKGBUILD |
@@ -92,12 +92,12 @@ Left rail: Home, Instances, Browse, Downloads, Accounts, Settings.
 3. M3 loaders: Fabric/Quilt then Forge/NeoForge. ✅ Profiles `versions/<mc>-<kind>-<ver>/` inherit from vanilla (merged like the vanilla launcher, child libraries replacing parent ones by group:artifact:classifier); Forge/NeoForge installers (legacy `versionInfo`, spec 0/1 with processors) run headless. Verified to the main menu: Fabric/Quilt/NeoForge 1.21.1, Forge 1.20.1, 1.12.2, 1.7.10.
 4. M4 mods: Modrinth browse/install/deps/updates. ✅ Required dependencies are installed and incompatible ones refused. Updates come from a bulk hash lookup and never move a file to a less stable channel. Per-file pins, `.disabled` toggling, and a shared cache of hard links by SHA-1.
 5. M5 modpacks: mrpack import/export. ✅ `natsu-mods::mrpack`. Import resolves the loader to its full build and refuses paths that escape the game folder, skips server-only files, and removes the half-made instance on failure. Export links content Modrinth knows by hash and bundles the rest plus the chosen folders. Round-trip checked against Fabulously Optimized 6.5.0 (identical index).
-6. M6 UI polish, GTK theme sync, Linux GPU/wrapper options.
+6. M6 UI polish, GTK theme sync, Linux GPU/wrapper options. Implemented 2026-11-27; awaiting the user's review in the app. Theme modes: **Natsupak** (default; brand palette, light/dark following the desktop), Desktop colors (live GTK), and the brand palette forced dark or light. Per-instance GPU choice from `/sys/class/drm` (NVIDIA PRIME offload variables or Mesa `DRI_PRIME=pci-…`). Missing wrappers are greyed out and block the launch with a clear error. Copy buttons replace text selection for errors and paths. Mockups were skipped by the user's choice; polish is done directly in the app.
 7. M7 packaging: PKGBUILD, AppImage.
 
 ## 8. Open items
 
 - ~~Azure app registration walkthrough~~ → [AZURE.md](AZURE.md). Minecraft API access still needs Mojang approval of your app ID.
 - CurseForge: API key and `manifest.json` import deferred.
-- Mockups to be produced before M6.
+- ~~Mockups to be produced before M6~~ skipped (user decision, 2026-11-27): the screens already existed and polish happens in the app.
 - Offline dev account exists only for testing; not a user-facing mode.

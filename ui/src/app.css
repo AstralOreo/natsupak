@@ -10,34 +10,34 @@
 }
 
 /*
- * Design tokens. Every color is a variable so the GTK theme sync (M6) can
- * override them at runtime from the XDG settings portal.
- * Layout and palette follow the CurseForge app: charcoal panels, one orange
- * accent for primary actions.
+ * Design tokens. Every color is a variable so the "Desktop colors" mode can
+ * override them at runtime from the GTK theme and XDG settings portal.
+ * The palette is the Natsupak brand: brown-tinted darks and cream lights,
+ * pink (dark) or brown (light) for primary actions. Red is kept for danger and
+ * the wordmark, so it never competes with the accent.
  */
 :root {
   color-scheme: dark;
 
-  --rail: #121214;
-  --bg: #1b1b1e;
-  --surface: #242428;
-  --surface-2: #2e2e33;
-  --surface-3: #3a3a40;
-  --border: #323238;
-  --text: #f1f1f3;
-  --text-dim: #a5a5ae;
-  --text-faint: #71717a;
-  --accent: #f16436;
-  --accent-hover: #ff7448;
-  --accent-ink: #ffffff;
-  --accent-soft: rgb(241 100 54 / 0.15);
-  --danger: #f2545b;
-  --danger-soft: rgb(242 84 91 / 0.14);
-  --ok: #3ecf8e;
-  --ok-soft: rgb(62 207 142 / 0.15);
-  --sea: #2d3a66;
-  --horizon: linear-gradient(90deg, #f16436, #ff9156);
-  --shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  --rail: #1a1110;
+  --bg: #221715;
+  --surface: #2c1f1c;
+  --surface-2: #382824;
+  --surface-3: #46332e;
+  --border: #3d2b27;
+  --text: #fbf1e8;
+  --text-dim: #d9b9ae;
+  --text-faint: #a0847a;
+  --accent: #f6c6b8;
+  --accent-hover: #fbd8cd;
+  --accent-ink: #3b2420;
+  --accent-soft: rgb(246 198 184 / 0.14);
+  --danger: #ff6b70;
+  --danger-soft: rgb(255 107 112 / 0.14);
+  --ok: #7fd1a3;
+  --ok-soft: rgb(127 209 163 / 0.15);
+  --horizon: linear-gradient(90deg, #f6c6b8, #f6a1a8);
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.4);
 
   --radius-lg: 10px;
   --radius: 6px;
@@ -65,23 +65,25 @@
 /* Set by lib/theme.svelte.ts from the GTK theme, the portal or the OS. */
 :root[data-scheme="light"] {
   color-scheme: light;
-  --rail: #e4e4e8;
-  --bg: #f4f4f6;
+  --rail: #f3e3d6;
+  --bg: #fbf1e8;
   --surface: #ffffff;
-  --surface-2: #ececf0;
-  --surface-3: #dedee4;
-  --border: #dcdce2;
-  --text: #19191c;
-  --text-dim: #5b5b66;
-  --text-faint: #8d8d97;
-  --accent: #e8582a;
-  --accent-hover: #f26a3c;
-  --accent-soft: rgb(232 88 42 / 0.12);
-  --danger: #d23b44;
-  --danger-soft: rgb(210 59 68 / 0.1);
-  --ok: #16935c;
-  --ok-soft: rgb(22 147 92 / 0.12);
-  --shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  --surface-2: #f6e8dd;
+  --surface-3: #ecd8ca;
+  --border: #ead7c9;
+  --text: #3b2420;
+  --text-dim: #7a5248;
+  --text-faint: #a08479;
+  --accent: #3b2420;
+  --accent-hover: #5a3228;
+  --accent-ink: #fbf1e8;
+  --accent-soft: rgb(59 36 32 / 0.1);
+  --danger: #c0283a;
+  --danger-soft: rgb(192 40 58 / 0.1);
+  --ok: #1f8a57;
+  --ok-soft: rgb(31 138 87 / 0.12);
+  --horizon: linear-gradient(90deg, #c0283a, #f6a1a8);
+  --shadow: 0 8px 24px rgb(59 36 32 / 0.12);
 }
 
 *,

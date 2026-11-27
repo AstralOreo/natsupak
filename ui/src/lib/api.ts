@@ -27,6 +27,7 @@ import type {
   LoaderVersion,
   LoginCode,
   ModsList,
+  SystemInfo,
   PackExport,
   SystemTheme,
   ThemeMode,
@@ -64,6 +65,7 @@ export const api = {
   stop: (id: string) => invoke<void>("stop_instance", { id }),
   cancelTask: (id: number) => invoke<void>("cancel_task", { id }),
 
+  systemInfo: () => invoke<SystemInfo>("system_info"),
   getTheme: () => invoke<{ mode: ThemeMode; system: SystemTheme | null }>("get_theme"),
   setThemeMode: (mode: ThemeMode) => invoke<void>("set_theme_mode", { mode }),
 

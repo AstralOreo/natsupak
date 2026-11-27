@@ -10,6 +10,7 @@ mod modpacks;
 mod mods;
 mod settings;
 mod state;
+mod system;
 mod theme;
 
 use natsu_core::config::Config;
@@ -84,6 +85,7 @@ fn main() {
             accounts::cancel_login,
             accounts::set_active_account,
             accounts::remove_account,
+            system::system_info,
             theme::get_theme,
             theme::set_theme_mode,
         ])

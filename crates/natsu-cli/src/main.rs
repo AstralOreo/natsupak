@@ -482,6 +482,9 @@ async fn launch(dl: &Downloader, data: &DataDir, mut inst: Instance, account: &L
     stage_instance(data, &inst, &prepared)?;
 
     let cmd = build_command(data, &inst, &prepared, account)?;
+    for w in &cmd.warnings {
+        eprintln!("warning: {w}");
+    }
     if dry_run {
         println!("{}", cmd.display());
         return Ok(());

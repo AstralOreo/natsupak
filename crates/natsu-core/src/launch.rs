@@ -22,8 +22,12 @@ use crate::{
     instance::Instance,
     natives::extract_natives,
     paths::DataDir,
+    system,
     version::{Argument, Features, rules_allow},
 };
+
+/// Wrappers the launcher offers as toggles; checked wherever they appear.
+pub const KNOWN_WRAPPERS: [&str; 4] = ["gamemoderun", "mangohud", "prime-run", "gamescope"];
 
 pub const LAUNCHER_NAME: &str = "natsupak";
 pub const LAUNCHER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -55,6 +59,8 @@ pub struct GameCommand {
     /// Added on top of the launcher's environment.
     pub env: BTreeMap<String, String>,
     pub cwd: PathBuf,
+    /// Settings that could not be applied; the game still starts.
+    pub warnings: Vec<String>,
     secrets: Vec<String>,
 }
 
@@ -279,6 +285,19 @@ pub fn build_command(
     if let Some(wrapper) = cfg.wrapper.as_deref().filter(|w| !w.trim().is_empty()) {
         let mut words = shlex::split(wrapper)
             .ok_or_else(|| Error::Invalid(format!("cannot parse wrapper command `{wrapper}`")))?;
+        // The first word must exist, and so must the well-known wrappers
+        // (later words can be arguments, e.g. `gamescope -W 1920 --`).
+        if let Some(missing) = words
+            .iter()
+            .enumerate()
+            .filter(|(i, w)| *i == 0 || KNOWN_WRAPPERS.contains(&w.as_str()))
+            .map(|(_, w)| w)
+            .find(|w| system::find_program(w).is_none())
+        {
+            return Err(Error::Invalid(format!(
+                "The wrapper `{missing}` is not installed. Install it, or remove it in the instance's Launch settings."
+            )));
+        }
         if !words.is_empty() {
             words.push(prepared.java.to_string_lossy().into_owned());
             words.extend(args);
@@ -287,11 +306,23 @@ pub fn build_command(
         }
     }
 
+    // GPU selection first, so the instance's own variables can override it.
+    let mut env = BTreeMap::new();
+    let mut warnings = Vec::new();
+    if let Some(slot) = &cfg.gpu {
+        match system::gpus().into_iter().find(|g| &g.slot == slot) {
+            Some(gpu) => env.extend(system::gpu_env(&gpu)),
+            None => warnings.push(format!("The GPU chosen for this instance ({slot}) is not present; using the default GPU.")),
+        }
+    }
+    env.extend(cfg.env.clone());
+
     Ok(GameCommand {
         program,
         args,
-        env: cfg.env.clone(),
+        env,
         cwd: game_dir,
+        warnings,
         secrets: vec![account.access_token.clone()],
     })
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
   import { app } from "../lib/store.svelte";
+  import CopyButton from "./CopyButton.svelte";
 </script>
 
 <div class="toasts" role="status" aria-live="polite">
@@ -17,6 +18,7 @@
           }}>{action.label}</button
         >
       {/if}
+      {#if t.kind === "error"}<CopyButton text={t.text} label="Copy message" />{/if}
       <button class="btn ghost icon" aria-label="Dismiss" onclick={() => app.dismiss(t.id)}>
         <X size={14} />
       </button>

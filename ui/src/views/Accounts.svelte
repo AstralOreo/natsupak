@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyButton from "../components/CopyButton.svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { Copy, ExternalLink, Plus } from "@lucide/svelte";
   import Avatar from "../components/Avatar.svelte";
@@ -113,7 +114,7 @@
 
 <Modal bind:open={signingIn} title="Sign in with Microsoft" onclose={closeLogin}>
   {#if loginError}
-    <p class="err">{loginError}</p>
+    <p class="err">{loginError} <CopyButton text={loginError} label="Copy error" size={13} /></p>
   {:else if !code}
     <p class="dim">Requesting a sign-in code…</p>
   {:else}

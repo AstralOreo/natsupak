@@ -5,7 +5,7 @@
   import { deleteInstance } from "../lib/actions";
   import { api, message } from "../lib/api";
   import { app } from "../lib/store.svelte";
-  import type { Instance, InstanceConfig, VersionList } from "../lib/types";
+  import type { Gpu, Instance, InstanceConfig, SystemInfo, VersionList } from "../lib/types";
 
   let { inst }: { inst: Instance } = $props();
 
@@ -35,10 +35,17 @@
   });
 
   const wrappers = [
-    { cmd: "gamemoderun", label: "GameMode", help: "Feral GameMode CPU/GPU tuning" },
-    { cmd: "mangohud", label: "MangoHud", help: "FPS and frame-time overlay" },
-    { cmd: "prime-run", label: "prime-run", help: "Run on the discrete NVIDIA GPU" },
+    { cmd: "gamemoderun", label: "GameMode", help: "Feral GameMode CPU/GPU tuning", pkg: "gamemode" },
+    { cmd: "mangohud", label: "MangoHud", help: "FPS and frame-time overlay", pkg: "mangohud" },
+    { cmd: "prime-run", label: "prime-run", help: "Run on the discrete NVIDIA GPU", pkg: "nvidia-prime" },
   ];
+  // Installed wrappers and GPUs; until known, nothing is marked missing.
+  let system = $state<SystemInfo | null>(null);
+  api.systemInfo().then((s) => (system = s)).catch(() => {});
+  const installed = (cmd: string) => system?.wrappers[cmd] ?? true;
+  let missingWrappers = $derived(wrappers.filter((w) => wrapperWords.includes(w.cmd) && !installed(w.cmd)));
+  const gpuLabel = (g: Gpu) => `${g.name ?? g.vendor}${g.default ? " (default)" : ""}`;
+  let gpuMissing = $derived(!!form.config.gpu && !!system && !system.gpus.some((g) => g.slot === form.config.gpu));
   let wrapperWords = $derived((form.config.wrapper ?? "").split(/\s+/).filter(Boolean));
   function toggleWrapper(cmd: string) {
     const words = wrapperWords.includes(cmd) ? wrapperWords.filter((w) => w !== cmd) : [...wrapperWords, cmd];
@@ -238,16 +245,28 @@
         <span class="label">Wrappers</span>
         <div class="row wrap">
           {#each wrappers as w (w.cmd)}
+            {@const on = wrapperWords.includes(w.cmd)}
             <button
               type="button"
               class="btn toggle"
-              class:on={wrapperWords.includes(w.cmd)}
-              aria-pressed={wrapperWords.includes(w.cmd)}
-              title={w.help}
+              class:on
+              class:missing={!installed(w.cmd)}
+              aria-pressed={on}
+              disabled={!installed(w.cmd) && !on}
+              title={installed(w.cmd) ? w.help : `${w.help}. Not installed (package: ${w.pkg}).`}
               onclick={() => toggleWrapper(w.cmd)}>{w.label}</button
             >
           {/each}
         </div>
+        {#if missingWrappers.length > 0}
+          <p class="warn">
+            {missingWrappers.map((w) => w.label).join(" and ")}
+            {missingWrappers.length === 1 ? "is" : "are"} not installed, so the game will not start. Install
+            {missingWrappers.map((w) => w.pkg).join(", ")} or turn {missingWrappers.length === 1 ? "it" : "them"} off.
+          </p>
+        {:else if system && wrappers.some((w) => !installed(w.cmd))}
+          <p class="help">Greyed-out wrappers are not installed on this system.</p>
+        {/if}
         <input
           value={form.config.wrapper ?? ""}
           oninput={(e) => (form.config.wrapper = e.currentTarget.value || null)}
@@ -256,6 +275,26 @@
           aria-label="Wrapper command"
         />
       </div>
+      {#if system && (system.gpus.length > 1 || form.config.gpu)}
+        <label class="field">
+          <span>Graphics card</span>
+          <select
+            value={form.config.gpu ?? ""}
+            onchange={(e) => (form.config.gpu = e.currentTarget.value || null)}
+          >
+            <option value="">Default{system.gpus[0] ? ` (${system.gpus[0].name ?? system.gpus[0].vendor})` : ""}</option>
+            {#each system.gpus.filter((g) => !g.default) as g (g.slot)}
+              <option value={g.slot}>{gpuLabel(g)}</option>
+            {/each}
+            {#if gpuMissing}<option value={form.config.gpu}>Not present ({form.config.gpu})</option>{/if}
+          </select>
+          {#if gpuMissing}
+            <p class="warn">That graphics card is not connected; the default one is used until it is.</p>
+          {:else}
+            <p class="help">Render on another GPU, e.g. the discrete card in a hybrid laptop.</p>
+          {/if}
+        </label>
+      {/if}
       <label class="field">
         <span>Environment variables</span>
         <textarea rows="3" bind:value={form.env} placeholder="NAME=value, one per line" spellcheck="false"></textarea>
@@ -389,6 +428,20 @@
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--text);
+  }
+
+  .toggle.missing {
+    border-style: dashed;
+  }
+
+  .toggle.on.missing {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+  }
+
+  .warn {
+    color: var(--danger);
+    font-size: 12px;
   }
 
   .savebar {

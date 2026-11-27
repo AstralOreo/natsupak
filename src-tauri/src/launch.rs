@@ -213,6 +213,9 @@ async fn prepare(app: AppHandle, inst: Instance, task: u64, title: String) -> Cm
     .await?;
     stage_instance(&data, &inst, &prepared)?;
     let cmd = build_command(&data, &inst, &prepared, &account)?;
+    for w in &cmd.warnings {
+        launcher_log(&app, &id, LogLevel::Warn, w.clone());
+    }
     launcher_log(&app, &id, LogLevel::Info, format!("Starting: {}", cmd.display()));
     Ok(cmd.spawn()?)
 }

@@ -268,7 +268,7 @@ pub fn pick_version<'a>(versions: &'a [Version], target: &Target, kind: ProjectT
     versions
         .iter()
         .enumerate()
-        .filter(|(_, v)| v.game_versions.iter().any(|g| *g == target.minecraft))
+        .filter(|(_, v)| v.game_versions.contains(&target.minecraft))
         .filter(|(_, v)| loaders.is_empty() || loader_rank(v) != usize::MAX)
         .filter(|(_, v)| v.primary_file().is_some())
         .min_by_key(|(i, v)| (type_rank(v), *i, loader_rank(v)))
@@ -389,7 +389,7 @@ pub async fn install(
             Some(id) => mr.version(&id).await?,
             None => {
                 let all = mr
-                    .versions(&project, &target.loaders_for(kind), &[target.minecraft.clone()])
+                    .versions(&project, &target.loaders_for(kind), std::slice::from_ref(&target.minecraft))
                     .await?;
                 match pick_version(&all, target, kind) {
                     Some(v) => v.clone(),

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyButton from "../components/CopyButton.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { FolderOpen } from "@lucide/svelte";
   import { openFolder } from "../lib/actions";
@@ -19,15 +20,17 @@
       .length,
   );
   const modes: { id: ThemeMode; label: string; help: string }[] = [
-    { id: "system", label: "GTK theme", help: "Follows your desktop colors live" },
-    { id: "dark", label: "Launcher dark", help: "Charcoal with an orange accent" },
-    { id: "light", label: "Launcher light", help: "Light grey with an orange accent" },
+    { id: "natsupak", label: "Natsupak", help: "Light or dark, like your desktop" },
+    { id: "system", label: "Desktop colors", help: "Follows your GTK theme live" },
+    { id: "dark", label: "Natsupak dark", help: "Always dark" },
+    { id: "light", label: "Natsupak light", help: "Always light" },
   ];
-  // Swatches: the GTK colors for "system", the built-in palette otherwise.
+  // Swatches: the GTK colors for "system", the brand palette otherwise.
   const builtIn = {
-    dark: ["#1b1b1e", "#242428", "#f1f1f3", "#f16436"],
-    light: ["#f4f4f6", "#ffffff", "#19191c", "#e8582a"],
+    dark: ["#221715", "#2c1f1c", "#fbf1e8", "#f6c6b8"],
+    light: ["#fbf1e8", "#ffffff", "#3b2420", "#c0283a"],
   };
+  let autoScheme = $derived<"dark" | "light">(theme.system?.scheme === "light" ? "light" : "dark");
   let gtkSwatches = $derived(
     [theme.system?.bg, theme.system?.card, theme.system?.fg, theme.system?.accent].filter((c): c is string => !!c),
   );
@@ -102,7 +105,8 @@
     <div class="fields">
       <div class="modes" role="radiogroup" aria-label="Colors">
         {#each modes as m (m.id)}
-          {@const swatches = m.id === "system" ? gtkSwatches : builtIn[m.id]}
+          {@const swatches =
+            m.id === "system" ? gtkSwatches : m.id === "natsupak" ? builtIn[autoScheme] : builtIn[m.id]}
           <button
             type="button"
             class="mode"
@@ -148,6 +152,7 @@
     <div class="fields">
       <div class="row">
         <code class="path">{app.config?.data_dir}</code>
+        {#if app.config?.data_dir}<CopyButton text={app.config.data_dir} label="Copy path" />{/if}
       </div>
       <div class="row">
         <button type="button" class="btn" onclick={changeDataDir}>Change folder…</button>
@@ -222,7 +227,10 @@
     </div>
     <div class="fields">
       <p class="dim">Natsupak 0.1.0</p>
-      <p class="help">Settings file: {app.config?.config_path}</p>
+      <p class="help row">
+        Settings file: {app.config?.config_path}
+        {#if app.config?.config_path}<CopyButton text={app.config.config_path} label="Copy path" size={13} />{/if}
+      </p>
     </div>
   </section>
 

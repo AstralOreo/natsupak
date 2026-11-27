@@ -45,6 +45,10 @@ pub struct InstanceConfig {
     pub resolution: Option<Resolution>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// PCI address of the GPU to render on (`system::gpus`); the desktop's
+    /// default GPU when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -181,6 +185,7 @@ impl Instance {
                 java: JavaSettings::default(),
                 resolution: None,
                 env: BTreeMap::new(),
+                gpu: None,
             },
         };
         fs::create_dir_all(instance.game_dir()).at(&instance.game_dir())?;
