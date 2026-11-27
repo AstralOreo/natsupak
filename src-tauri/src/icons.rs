@@ -164,12 +164,20 @@ pub fn list_icons(state: State<'_, AppState>) -> CmdResult<Vec<IconDto>> {
 #[tauri::command]
 pub async fn import_icon(state: State<'_, AppState>, source: String) -> CmdResult<IconDto> {
     let data = state.data()?;
-    let src = PathBuf::from(source);
+    let src = expand_home(&source);
     let name = {
         let data = data.clone();
         tokio::task::spawn_blocking(move || store_png(&data, &src, "icon")).await??
     };
     Ok(dto(&data.icons().join(name)))
+}
+
+/// `~/…` as the home folder (pasted paths often start that way).
+fn expand_home(path: &str) -> PathBuf {
+    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(path),
+    }
 }
 
 /// Deletes a library icon that no instance uses.

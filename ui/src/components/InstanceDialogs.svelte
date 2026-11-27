@@ -4,7 +4,7 @@
   import { api, message } from "../lib/api";
   import { app } from "../lib/store.svelte";
   import type { Instance } from "../lib/types";
-  import IconPicker from "./IconPicker.svelte";
+  import IconGallery from "./IconGallery.svelte";
   import Modal from "./Modal.svelte";
 
   let {
@@ -63,16 +63,13 @@
   }
 </script>
 
-<Modal
-  bind:open
-  title={mode === "group" ? "Move to a group" : mode === "clone" ? "Clone instance" : "Change image"}
-  width={mode === "image" ? 520 : 400}
->
-  {#if mode === "image" && target}
-    <IconPicker selected={target.config.icon} name={target.config.name} onchange={setIcon} />
-    {#if error}<p class="err">{error}</p>{/if}
-  {:else}
-    <form id="instance-dialog" class="form" onsubmit={submit}>
+{#if mode === "image" && target}
+  <IconGallery bind:open current={target.config.icon} name={target.config.name} onchoose={setIcon} />
+{/if}
+
+{#if mode === "group" || mode === "clone"}
+<Modal bind:open title={mode === "group" ? "Move to a group" : "Clone instance"} width={400}>
+  <form id="instance-dialog" class="form" onsubmit={submit}>
       <label>
         <span>{mode === "group" ? "Group" : "Name of the copy"}</span>
         <!-- svelte-ignore a11y_autofocus -->
@@ -91,20 +88,16 @@
         <p class="help">Copies the worlds, mods and settings. Playtime starts again from zero.</p>
       {/if}
       {#if error}<p class="err">{error}</p>{/if}
-    </form>
-  {/if}
+  </form>
 
   {#snippet footer()}
-    {#if mode === "image"}
-      <button class="btn primary" type="button" onclick={() => (open = false)}>Done</button>
-    {:else}
-      <button class="btn" type="button" onclick={() => (open = false)}>Cancel</button>
-      <button class="btn primary" type="submit" form="instance-dialog" disabled={busy}>
-        {mode === "group" ? "Move" : busy ? "Cloning…" : "Clone"}
-      </button>
-    {/if}
+    <button class="btn" type="button" onclick={() => (open = false)}>Cancel</button>
+    <button class="btn primary" type="submit" form="instance-dialog" disabled={busy}>
+      {mode === "group" ? "Move" : busy ? "Cloning…" : "Clone"}
+    </button>
   {/snippet}
 </Modal>
+{/if}
 
 <style>
   .form {
