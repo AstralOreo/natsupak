@@ -688,7 +688,7 @@ mod tests {
     fn target(mc: &str, loader: Option<LoaderKind>) -> Target {
         Target {
             instance_dir: "/i".into(),
-            game_dir: "/i/minecraft".into(),
+            game_dir: "/i".into(),
             minecraft: mc.into(),
             loader,
         }
@@ -732,7 +732,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("natsu-content-{}", std::process::id()));
         let t = Target {
             instance_dir: dir.clone(),
-            game_dir: dir.join("minecraft"),
+            game_dir: dir.clone(),
             minecraft: "1.21.1".into(),
             loader: Some(LoaderKind::Fabric),
         };

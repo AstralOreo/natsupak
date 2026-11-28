@@ -187,13 +187,13 @@ mod tests {
         let data = DataDir::new("/d");
         let r = resolve_libraries(&version, &data, &Features::default()).unwrap();
         assert_eq!(r.natives.len(), 1);
-        assert_eq!(r.natives[0].path, PathBuf::from("/d/libraries/p/linux.jar"));
+        assert_eq!(r.natives[0].path, PathBuf::from("/d/Install/libraries/p/linux.jar"));
         assert_eq!(r.natives[0].exclude, vec!["META-INF/".to_string()]);
         assert_eq!(
             r.classpath,
             vec![
-                PathBuf::from("/d/libraries/a/common.jar"),
-                PathBuf::from("/d/libraries/net/fabricmc/loader/0.1/loader-0.1.jar"),
+                PathBuf::from("/d/Install/libraries/a/common.jar"),
+                PathBuf::from("/d/Install/libraries/net/fabricmc/loader/0.1/loader-0.1.jar"),
             ]
         );
         assert_eq!(r.downloads.len(), 3);

@@ -85,7 +85,7 @@ pub fn pack_export_candidates(state: State<'_, AppState>, id: String) -> CmdResu
         .filter_map(|e| {
             let name = e.file_name().to_str()?.to_owned();
             let ft = e.file_type().ok()?;
-            let skip = name.starts_with('.') || ft.is_symlink() || FOLDERS.iter().any(|(f, _)| *f == name);
+            let skip = name.starts_with('.') || natsu_core::instance::LAUNCHER_ENTRIES.contains(&name.as_str()) || ft.is_symlink() || FOLDERS.iter().any(|(f, _)| *f == name);
             (!skip).then(|| ExportCandidate {
                 suggested: DEFAULT_INCLUDES.contains(&name.as_str()),
                 is_dir: ft.is_dir(),

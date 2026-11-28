@@ -1,5 +1,10 @@
 # Restart
 
+## CurseForge-style layout + icons (2026-11-28)
+- Data dir now mirrors CurseForge: `Instances/`, `Install/{versions,libraries,assets,java,natives}`, `Downloads/`; the instance folder is the game folder; icon is `<instance>/profileImage`, copied from `icons/`. Old data migrates automatically on first start.
+- Checks: `cargo test --workspace` pass (new migration tests), clippy clean, `npm run check` 0/0. NOT run in the app: start it once to confirm the migration of the real data dir and that an instance still launches.
+- Next: run the app, then decide whether to also switch to `minecraftinstance.json` / display-name folders.
+
 ## Browser sign-in (2026-11-27)
 Added OAuth code + PKCE with a localhost callback (`natsu-auth/src/browser.rs`), the built-in client ID `DEFAULT_CLIENT_ID`, `login_browser` command, CLI `account add` (browser, `--device-code` fallback), Accounts UI. The chain, keyring and refresh already existed. Tests: mock-server flow incl. state validation (forged state ignored), denial, PKCE vector. NOT tried against real Microsoft; Mojang must approve the app ID (`aka.ms/AppRegInfo`) or Minecraft login returns an "unapproved app" error. Next: user signs in once with a real account.
 

@@ -1,14 +1,15 @@
 use std::path::{Path, PathBuf};
 
-/// Layout of the launcher data directory (spec §3).
+/// Layout of the launcher data directory, the same as CurseForge's
+/// `minecraft/` folder (spec §3).
 ///
 /// ```text
 /// <root>/
-///   instances/<id>/{instance.toml, minecraft/, natives/}
-///   versions/<id>/{<id>.json, <id>.jar}
-///   libraries/  assets/{indexes,objects,virtual,log_configs}/
-///   runtimes/<component>/  cache/{installers}/
-///   icons/      (instance icons, shared; instance.toml refers by file name)
+///   Instances/<id>/{instance.toml, profileImage, mods/, saves/, config/, …}
+///                  (the instance folder is the game folder)
+///   Install/{versions/, libraries/, assets/, java/, natives/<id>/}
+///   Downloads/      (download cache, installers)
+///   icons/          (imported images; choosing one copies it to the instance's profileImage)
 ///   accounts.json   (profile metadata only; tokens live in the keyring)
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +19,47 @@ pub struct DataDir {
 
 impl DataDir {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        let this = Self { root: root.into() };
+        this.migrate_layout();
+        this
+    }
+
+    /// Moves the pre-CurseForge layout (`instances/`, `versions/`, … at the
+    /// top) into place. Nothing is overwritten; per-instance `natives/` are
+    /// re-extracted at launch and simply dropped.
+    fn migrate_layout(&self) {
+        if !self.root.is_dir() {
+            return;
+        }
+        let r = &self.root;
+        let _ = std::fs::create_dir_all(self.install());
+        let tmp = r.join(".Instances-migrating");
+        for (old, new) in [
+            ("versions", self.versions()),
+            ("libraries", self.libraries()),
+            ("assets", self.assets()),
+            ("runtimes", self.runtimes()),
+            ("cache", self.cache()),
+        ] {
+            if r.join(old).is_dir() && !new.exists() {
+                let _ = std::fs::rename(r.join(old), new);
+            }
+        }
+        // `instances` → `Instances` differ in case only; go through a temp name.
+        let is_old = r.join("instances").is_dir() && !r.join("Instances").is_dir();
+        if is_old && std::fs::rename(r.join("instances"), &tmp).is_ok() {
+            let _ = std::fs::rename(&tmp, r.join("Instances"));
+        }
+    }
+
+    /// `Install/`: everything shared by all instances.
+    pub fn install(&self) -> PathBuf {
+        self.root.join("Install")
+    }
+
+    /// Where an instance's native libraries are extracted.
+    pub fn natives(&self, id: &str) -> PathBuf {
+        self.install().join("natives").join(id)
     }
 
     pub fn root(&self) -> &Path {
@@ -26,7 +67,7 @@ impl DataDir {
     }
 
     pub fn instances(&self) -> PathBuf {
-        self.root.join("instances")
+        self.root.join("Instances")
     }
 
     pub fn instance(&self, id: &str) -> PathBuf {
@@ -34,7 +75,7 @@ impl DataDir {
     }
 
     pub fn versions(&self) -> PathBuf {
-        self.root.join("versions")
+        self.install().join("versions")
     }
 
     pub fn version_manifest(&self) -> PathBuf {
@@ -54,11 +95,11 @@ impl DataDir {
     }
 
     pub fn libraries(&self) -> PathBuf {
-        self.root.join("libraries")
+        self.install().join("libraries")
     }
 
     pub fn assets(&self) -> PathBuf {
-        self.root.join("assets")
+        self.install().join("assets")
     }
 
     pub fn asset_index(&self, id: &str) -> PathBuf {
@@ -78,7 +119,7 @@ impl DataDir {
     }
 
     pub fn runtimes(&self) -> PathBuf {
-        self.root.join("runtimes")
+        self.install().join("java")
     }
 
     pub fn runtime(&self, component: &str) -> PathBuf {
@@ -86,7 +127,7 @@ impl DataDir {
     }
 
     pub fn cache(&self) -> PathBuf {
-        self.root.join("cache")
+        self.root.join("Downloads")
     }
 
     /// Downloaded Forge/NeoForge installers.
@@ -128,5 +169,22 @@ mod tests {
         assert_eq!(safe_join(base, "a/b.ogg"), Some(PathBuf::from("/data/a/b.ogg")));
         assert_eq!(safe_join(base, "../etc/passwd"), None);
         assert_eq!(safe_join(base, "/etc/passwd"), None);
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn old_layout_moves_to_curseforge_layout() {
+        let root = std::env::temp_dir().join(format!("natsu-layout-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("instances/a")).unwrap();
+        std::fs::create_dir_all(root.join("libraries")).unwrap();
+        std::fs::create_dir_all(root.join("runtimes/jre")).unwrap();
+        let d = DataDir::new(&root);
+        assert!(d.instances().join("a").is_dir() && d.libraries().is_dir() && d.runtimes().join("jre").is_dir());
+        assert!(root.join("Install/java").is_dir() && !root.join("runtimes").exists());
+        std::fs::remove_dir_all(root).ok();
     }
 }

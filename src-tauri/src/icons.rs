@@ -1,5 +1,6 @@
-//! The icon library: every instance icon lives in `<data>/icons/` as a
-//! 512×512 PNG, and `instance.toml` refers to it by file name. Imports are
+//! The icon library: imported images live in `<data>/icons/` as 512×512
+//! PNGs. Choosing one copies it to the instance's own `profileImage`; the
+//! instance.toml keeps the library name it came from. Imports are
 //! center-cropped to a square and deduplicated by content hash.
 
 use std::path::{Path, PathBuf};
@@ -65,30 +66,46 @@ fn valid_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\'])
 }
 
-/// Where an instance's icon is on disk, if it has one.
-pub fn icon_path(data: &DataDir, inst: &Instance) -> Option<PathBuf> {
-    let name = inst.config.icon.as_deref().filter(|n| valid_name(n))?;
-    let shared = data.icons().join(name);
-    if shared.is_file() {
-        return Some(shared);
-    }
-    // Instances created before the shared library kept `icon.png` locally.
-    Some(inst.dir.join(name)).filter(|p| p.is_file())
+/// Where an instance's icon is on disk: its own `profileImage`.
+pub fn icon_path(_data: &DataDir, inst: &Instance) -> Option<PathBuf> {
+    Some(inst.icon_file()).filter(|p| p.is_file())
 }
 
-/// Moves a pre-library icon (`<instance>/icon.png`) into the library.
+/// Makes the instance's icon a copy of library icon `name` (or removes it).
+/// `config.icon` remembers the library name; the image lives in the instance.
+pub fn apply_icon(data: &DataDir, inst: &mut Instance, name: Option<String>) -> CmdResult<()> {
+    match &name {
+        Some(n) => {
+            ensure_exists(data, n)?;
+            std::fs::copy(data.icons().join(n), inst.icon_file())?;
+        }
+        None => {
+            let _ = std::fs::remove_file(inst.icon_file());
+        }
+    }
+    inst.config.icon = name;
+    Ok(())
+}
+
+/// Brings older instances up to date: the icon used to live only in the
+/// shared library (or as a differently named file in the instance folder).
 pub fn migrate_icon(data: &DataDir, inst: &mut Instance) {
     let Some(name) = inst.config.icon.clone() else { return };
-    if !valid_name(&name) || data.icons().join(&name).is_file() {
+    if !valid_name(&name) || inst.icon_file().is_file() {
+        return;
+    }
+    let shared = data.icons().join(&name);
+    if shared.is_file() {
+        let _ = std::fs::copy(shared, inst.icon_file());
         return;
     }
     let local = inst.dir.join(&name);
-    if !local.is_file() {
-        return;
-    }
-    if let Ok(new) = store_png(data, &local, &inst.id) {
+    if local.is_file()
+        && let Ok(new) = store_png(data, &local, &inst.id)
+    {
+        let _ = std::fs::copy(data.icons().join(&new), inst.icon_file());
         inst.config.icon = Some(new);
-        if inst.save().is_ok() {
+        if inst.save().is_ok() && name != natsu_core::instance::ICON_FILE {
             let _ = std::fs::remove_file(local);
         }
     }
@@ -156,7 +173,7 @@ pub(crate) fn set_icon_from_bytes(data: &DataDir, inst: &mut Instance, bytes: &[
     std::fs::rename(&tmp, &named)?;
     let res = store_png(data, &named, &inst.id);
     let _ = std::fs::remove_file(&named);
-    inst.config.icon = Some(res?);
+    apply_icon(data, inst, Some(res?))?;
     inst.save()?;
     Ok(())
 }

@@ -263,6 +263,7 @@ impl Instance {
     }
 
     fn load_from(id: String, dir: PathBuf, path: &Path) -> Result<Self> {
+        migrate_legacy_game_dir(&dir);
         let text = fs::read_to_string(path).at(path)?;
         let config = toml::from_str(&text).map_err(|e| Error::Toml {
             path: path.to_owned(),
@@ -331,13 +332,23 @@ impl Instance {
         }
     }
 
-    /// The `.minecraft` equivalent: saves, mods, options, logs.
+    /// The `.minecraft` equivalent: saves, mods, options, logs. Like
+    /// CurseForge, the game folder is the instance folder itself, so `mods/`,
+    /// `saves/` and the rest sit next to `instance.toml`.
     pub fn game_dir(&self) -> PathBuf {
-        self.dir.join("minecraft")
+        self.dir.clone()
     }
 
+    /// The instance's own copy of its icon (`config.icon` only remembers which
+    /// library icon it came from).
+    pub fn icon_file(&self) -> PathBuf {
+        self.dir.join(ICON_FILE)
+    }
+
+    /// `<data>/Install/natives/<id>`; the instance folder is `<data>/Instances/<id>`.
     pub fn natives_dir(&self) -> PathBuf {
-        self.dir.join("natives")
+        let root = self.dir.parent().and_then(Path::parent).unwrap_or(&self.dir);
+        root.join("Install").join("natives").join(&self.id)
     }
 
     /// Adds a finished session to the playtime counters and saves.
@@ -346,6 +357,26 @@ impl Instance {
         self.config.last_played = Some(ended_at_unix);
         self.save()
     }
+}
+
+/// Launcher-owned entries in an instance folder; they are not game files.
+pub const LAUNCHER_ENTRIES: &[&str] = &[INSTANCE_FILE, ICON_FILE];
+
+/// The instance's icon, stored inside its folder.
+pub const ICON_FILE: &str = "profileImage";
+
+/// Older instances kept the game in `<instance>/minecraft/`. Moves its
+/// contents up into the instance folder (existing names are never overwritten).
+fn migrate_legacy_game_dir(dir: &Path) {
+    let old = dir.join("minecraft");
+    let Ok(rd) = fs::read_dir(&old) else { return };
+    for e in rd.filter_map(|e| e.ok()) {
+        let dest = dir.join(e.file_name());
+        if !dest.exists() {
+            let _ = fs::rename(e.path(), dest);
+        }
+    }
+    let _ = fs::remove_dir(&old);
 }
 
 /// Lowercase ASCII alphanumerics with single dashes.
@@ -421,6 +452,18 @@ mod tests {
     fn slugs() {
         assert_eq!(slugify("My Cool Pack!! 1.20"), "my-cool-pack-1-20");
         assert_eq!(slugify("  --  "), "");
+    }
+
+    #[test]
+    fn legacy_minecraft_folder_moves_up() {
+        let dir = std::env::temp_dir().join(format!("natsu-legacy-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("minecraft/mods")).unwrap();
+        std::fs::write(dir.join("minecraft/mods/a.jar"), b"x").unwrap();
+        std::fs::write(dir.join("minecraft/options.txt"), b"y").unwrap();
+        migrate_legacy_game_dir(&dir);
+        assert!(dir.join("mods/a.jar").is_file() && dir.join("options.txt").is_file());
+        assert!(!dir.join("minecraft").exists());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

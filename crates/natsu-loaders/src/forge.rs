@@ -448,11 +448,11 @@ mod tests {
         assert_eq!(expand("'abc'", &vars, &data), "abc");
         assert_eq!(
             expand("[net.minecraft:client:1.20.1-2023:slim]", &vars, &data),
-            "/d/libraries/net/minecraft/client/1.20.1-2023/client-1.20.1-2023-slim.jar"
+            "/d/Install/libraries/net/minecraft/client/1.20.1-2023/client-1.20.1-2023-slim.jar"
         );
         assert_eq!(
             data_value("[a.b:c:1@txt]", &data, Path::new("/w")),
-            "/d/libraries/a/b/c/1/c-1.txt"
+            "/d/Install/libraries/a/b/c/1/c-1.txt"
         );
         assert_eq!(data_value("/data/client.lzma", &data, Path::new("/w")), "/w/data/client.lzma");
     }

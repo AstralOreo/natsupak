@@ -90,7 +90,8 @@ pub async fn create_instance(
     let version = resolve_version_id(&state.dl(), &data, &version).await?;
     let mut inst = Instance::create(&data, name, &version, loader)?;
     inst.config.group = group.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty());
-    inst.config.icon = icon;
+    inst.save()?;
+    icons::apply_icon(&data, &mut inst, icon)?;
     inst.save()?;
     Ok(dto(&state, &inst))
 }
@@ -167,10 +168,7 @@ pub fn delete_instance(state: State<'_, AppState>, id: String) -> CmdResult<()> 
 pub fn set_instance_icon(state: State<'_, AppState>, id: String, icon: Option<String>) -> CmdResult<InstanceDto> {
     let data = state.data()?;
     let mut inst = Instance::load(&data, &id)?;
-    if let Some(name) = &icon {
-        icons::ensure_exists(&data, name)?;
-    }
-    inst.config.icon = icon;
+    icons::apply_icon(&data, &mut inst, icon)?;
     inst.save()?;
     Ok(dto(&state, &inst))
 }
