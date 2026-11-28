@@ -128,7 +128,14 @@ impl Config {
             path: path.clone(),
             message: e.to_string(),
         })?;
-        fs::write(&path, text).at(&path)
+        fs::write(&path, text).at(&path)?;
+        // The config can hold the CurseForge API key, so keep it owner-only.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
     }
 }
 

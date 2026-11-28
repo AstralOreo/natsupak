@@ -1,5 +1,11 @@
 # Restart
 
+## Test credentials (2026-11-28)
+- Azure: the user's own app client ID is now set as `azure_client_id` in `~/.config/natsupak/config.toml` (via `natsu client-id`). Real Minecraft sign-in still needs Mojang to approve that app ID (`aka.ms/AppRegInfo`), or it returns "unapproved app". Not yet tried.
+- CurseForge: the value the user gave was a fingerprint (truncated key + SHA-256 prefix), not a usable key, so nothing was set. The full key must go into `curseforge_api_key` in config.toml by the user (kept off the chat transcript).
+- Found `config.toml` at mode 644 (world-readable, can hold the CF key); fixed to 600, and `Config::save()` now enforces `0o600` on every write.
+- Checks: `cargo test -p natsu-core` pass, clippy clean.
+
 ## Modpack icons kept out of the icons library (2026-11-28)
 - User decision: the `icons/` library is only for images the user imports to choose from. A modpack's own icon from Modrinth is now written straight into the instance's `profileImage` (`icons::set_icon_from_bytes`), not stored in `icons/`.
 - Declined: using API keys/credentials extracted from the PrismLauncher AppImage for CurseForge/Microsoft login testing — that's someone else's credentials, not ours to reuse. CurseForge and Microsoft login stay blocked on our own key/app approval (see `backlog.md`).
