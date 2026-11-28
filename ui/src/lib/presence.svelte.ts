@@ -16,6 +16,10 @@ export const presence = new PresenceStore();
 /** When each running instance started (Unix ms). */
 const started: Record<string, number> = {};
 
+/** When the launcher opened: one timer for the whole session, as CurseForge
+ * does, so "elapsed" keeps counting across screens. */
+const SESSION_START = Date.now();
+
 /** Asset keys uploaded to the Discord application (see restart.md). */
 const LOADER_ICON: Record<string, string> = { fabric: "fabric", quilt: "quilt", forge: "forge", neoforge: "neoforged" };
 
@@ -45,6 +49,11 @@ function capitalize(s: string): string {
 
 /** The activity for the current state of the app, or null for none. */
 export function currentPresence(): Presence | null {
+  const p = screenPresence();
+  return p && { start: SESSION_START, ...p };
+}
+
+function screenPresence(): Presence | null {
   if (!app.config?.discord_presence || !app.config.discord_available) return null;
   if (!app.config.data_dir) return { details: "Setting up Natsupak" };
 

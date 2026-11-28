@@ -2,6 +2,7 @@
 
 mod accounts;
 mod discord;
+mod discord_ipc;
 mod game;
 mod icons;
 mod instances;

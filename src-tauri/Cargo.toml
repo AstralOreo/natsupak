@@ -27,4 +27,3 @@ tauri-plugin-opener = "2"
 tokio.workspace = true
 toml.workspace = true
 zip.workspace = true
-discord-rich-presence = "1.1.0"
