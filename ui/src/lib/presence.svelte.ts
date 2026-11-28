@@ -17,7 +17,7 @@ export const presence = new PresenceStore();
 const started: Record<string, number> = {};
 
 /** Asset keys uploaded to the Discord application (see restart.md). */
-const LOADER_ICON: Record<string, string> = { fabric: "fabric", quilt: "quilt", forge: "forge", neoforge: "neoforge" };
+const LOADER_ICON: Record<string, string> = { fabric: "fabric", quilt: "quilt", forge: "forge", neoforge: "neoforged" };
 
 function gameLine(inst: Instance): string {
   return `Minecraft ${inst.config.minecraft_version} · ${loaderLabel(inst.config, false)}`;

@@ -20,9 +20,9 @@ use tauri::State;
 
 use crate::state::{AppState, CmdResult};
 
-/// Natsupak's Discord application (public; not a secret). `None` until one is
-/// registered; `discord_app_id` in config.toml overrides it.
-pub const DEFAULT_APP_ID: Option<&str> = None;
+/// Natsupak's Discord application (public; not a secret);
+/// `discord_app_id` in config.toml overrides it.
+pub const DEFAULT_APP_ID: Option<&str> = Some("1576197154903687192");
 
 /// Image key of the logo uploaded to the Discord application's Rich Presence
 /// assets.
@@ -227,6 +227,30 @@ pub fn set_discord(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Shows a test activity in the real Discord for 10 s, then clears it.
+    /// `cargo test -p natsupak -- --ignored discord_live`
+    #[test]
+    #[ignore]
+    fn discord_live() {
+        let mut c = DiscordIpcClient::new(DEFAULT_APP_ID.unwrap());
+        c.connect().expect("Discord is not running or refuses Rich Presence");
+        let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+        let p = Presence {
+            details: "Testing Natsupak".into(),
+            state: Some("Minecraft 1.21.1 · NeoForge".into()),
+            small_image: Some("neoforged".into()),
+            small_text: Some("NeoForge".into()),
+            start: Some(start),
+            playing: true,
+            buttons: vec![("View on Modrinth".into(), "https://modrinth.com/mod/sodium".into())],
+            ..Default::default()
+        };
+        c.set_activity(activity(&p)).expect("set_activity");
+        std::thread::sleep(Duration::from_secs(10));
+        c.clear_activity().expect("clear_activity");
+        c.close().ok();
+    }
 
     #[test]
     fn clips_long_text() {
