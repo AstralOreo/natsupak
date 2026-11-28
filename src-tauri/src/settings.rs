@@ -16,6 +16,11 @@ pub struct ConfigDto {
     download_concurrency: usize,
     dev_offline_account: Option<String>,
     config_path: String,
+    discord_presence: bool,
+    /// The user's own Discord app id, if set.
+    discord_app_id: Option<String>,
+    /// Whether presence can work at all (an app id is known).
+    discord_available: bool,
 }
 
 fn dto(state: &AppState) -> CmdResult<ConfigDto> {
@@ -26,6 +31,10 @@ fn dto(state: &AppState) -> CmdResult<ConfigDto> {
         download_concurrency: c.download_concurrency,
         dev_offline_account: c.dev_offline_account,
         config_path: natsu_core::config::Config::path()?.to_string_lossy().into_owned(),
+        discord_available: c.discord_app_id.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || crate::discord::DEFAULT_APP_ID.is_some(),
+        discord_presence: c.discord_presence,
+        discord_app_id: c.discord_app_id,
     })
 }
 

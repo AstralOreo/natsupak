@@ -18,6 +18,7 @@
   import { browse, installable, modLoaders, typeLabels } from "../lib/browse.svelte";
   import { agoIso, bytes, compact, loaderLabel } from "../lib/format";
   import { installModpack } from "../lib/actions";
+  import { presence } from "../lib/presence.svelte";
   import { app } from "../lib/store.svelte";
   import type { ModrinthVersion, Project } from "../lib/types";
 
@@ -54,6 +55,12 @@
     return () => {
       stale = true;
     };
+  });
+
+  // Discord shows the project being looked at.
+  $effect(() => {
+    presence.project = project;
+    return () => (presence.project = null);
   });
 
   $effect(() => {

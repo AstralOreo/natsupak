@@ -55,12 +55,15 @@ pub struct AppState {
     next_task: AtomicU64,
     pub pending_login: Mutex<Option<DeviceCode>>,
     pub login_task: Mutex<Option<AbortHandle>>,
+    pub discord: crate::discord::Discord,
 }
 
 impl AppState {
     pub fn new(config: Config) -> Result<Self, natsu_download::Error> {
         let downloader = Downloader::new(config.download_concurrency)?;
+        let discord = crate::discord::Discord::start(crate::discord::effective_app_id(&config));
         Ok(Self {
+            discord,
             config: RwLock::new(config),
             downloader: RwLock::new(downloader),
             games: Mutex::default(),

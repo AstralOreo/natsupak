@@ -3,6 +3,8 @@
   import DeleteDialog from "./components/DeleteDialog.svelte";
   import InstanceContextMenu from "./components/InstanceContextMenu.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import { api } from "./lib/api";
+  import { currentPresence } from "./lib/presence.svelte";
   import { app } from "./lib/store.svelte";
   import Accounts from "./views/Accounts.svelte";
   import Browse from "./views/Browse.svelte";
@@ -15,6 +17,12 @@
   import Settings from "./views/Settings.svelte";
 
   app.init();
+
+  // Discord Rich Presence follows the screen, the opened project and the game.
+  $effect(() => {
+    const p = currentPresence();
+    api.discordSetActivity(p).catch(() => {});
+  });
 </script>
 
 {#if !app.ready}

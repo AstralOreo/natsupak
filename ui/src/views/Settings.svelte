@@ -94,6 +94,19 @@
   let saving = $state(false);
   let error = $state<string | null>(null);
 
+  // Discord applies at once (not part of the Save form).
+  let discordId = $state(app.config?.discord_app_id ?? "");
+  let discordError = $state<string | null>(null);
+  async function setDiscord(enabled: boolean) {
+    discordError = null;
+    try {
+      app.config = await api.setDiscord(enabled, discordId.trim() || null);
+      discordId = app.config.discord_app_id ?? "";
+    } catch (e) {
+      discordError = message(e);
+    }
+  }
+
   async function save(e: SubmitEvent) {
     e.preventDefault();
     saving = true;
@@ -241,6 +254,44 @@
         <span class="num count">{form.concurrency}</span>
       </div>
     </div>
+  </section>
+
+  <section>
+    <div class="set-head"><h2>Discord</h2><span class="hint">Applies immediately.</span></div>
+    <div class="set-row end">
+      <span class="name">
+        Show activity in Discord
+        <span class="sub">Your friends see the screen you are on, the project you are looking at and the instance you play.</span>
+      </span>
+      <input
+        type="checkbox"
+        class="switch"
+        checked={app.config?.discord_presence ?? true}
+        onchange={(e) => setDiscord(e.currentTarget.checked)}
+        aria-label="Show activity in Discord"
+      />
+    </div>
+    <div class="set-row">
+      <span class="name">
+        Discord application ID
+        <span class="sub">
+          {#if app.config?.discord_available}
+            Optional: use your own app from discord.com/developers.
+          {:else}
+            Needed until Natsupak has its own: create an app at discord.com/developers and paste its ID.
+          {/if}
+        </span>
+      </span>
+      <input
+        bind:value={discordId}
+        onchange={() => setDiscord(app.config?.discord_presence ?? true)}
+        placeholder="000000000000000000"
+        spellcheck="false"
+        inputmode="numeric"
+        class="num"
+      />
+    </div>
+    {#if discordError}<p class="err">{discordError}</p>{/if}
   </section>
 
   <section>

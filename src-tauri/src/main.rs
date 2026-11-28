@@ -1,6 +1,7 @@
 //! Natsupak desktop app: thin Tauri commands over natsu-core/natsu-auth.
 
 mod accounts;
+mod discord;
 mod game;
 mod icons;
 mod instances;
@@ -58,6 +59,8 @@ fn main() {
             settings::default_data_dir,
             settings::set_data_dir,
             settings::save_settings,
+            discord::discord_set_activity,
+            discord::set_discord,
             settings::list_versions,
             game::get_game_defaults,
             game::set_game_defaults,

@@ -35,6 +35,16 @@ pub struct Config {
     /// Launch settings every instance uses unless it overrides that group.
     #[serde(default)]
     pub game: GameDefaults,
+    /// Show what the launcher is doing in Discord (Rich Presence).
+    #[serde(default = "yes")]
+    pub discord_presence: bool,
+    /// Discord application id for Rich Presence; the built-in one when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discord_app_id: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Global launch settings. Instances follow them per group (Java, memory,
@@ -81,6 +91,8 @@ impl Default for Config {
             curseforge_api_key: None,
             theme: ThemeMode::default(),
             game: GameDefaults::default(),
+            discord_presence: true,
+            discord_app_id: None,
         }
     }
 }

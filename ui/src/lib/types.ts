@@ -114,6 +114,28 @@ export interface Config {
   download_concurrency: number;
   dev_offline_account: string | null;
   config_path: string;
+  /** Discord Rich Presence switched on. */
+  discord_presence: boolean;
+  /** The user's own Discord application id, if set. */
+  discord_app_id: string | null;
+  /** Presence can work (an application id is known). */
+  discord_available: boolean;
+}
+
+/** What Discord shows (see src-tauri/src/discord.rs). */
+export interface Presence {
+  details: string;
+  state?: string | null;
+  /** https image (project icon) or asset key; the logo when absent. */
+  image?: string | null;
+  image_text?: string | null;
+  small_image?: string | null;
+  small_text?: string | null;
+  /** Unix ms; Discord shows the elapsed time. */
+  start?: number | null;
+  playing?: boolean;
+  /** [label, https URL], at most two. */
+  buttons?: [string, string][];
 }
 
 export interface Account {

@@ -31,6 +31,7 @@ import type {
   ModsList,
   SystemInfo,
   PackExport,
+  Presence,
   SystemTheme,
   ThemeMode,
   VersionList,
@@ -38,6 +39,8 @@ import type {
 
 export const api = {
   getConfig: () => invoke<Config>("get_config"),
+  discordSetActivity: (presence: Presence | null) => invoke<void>("discord_set_activity", { presence }),
+  setDiscord: (enabled: boolean, appId: string | null) => invoke<Config>("set_discord", { enabled, appId }),
   defaultDataDir: () => invoke<string>("default_data_dir"),
   setDataDir: (path: string) => invoke<Config>("set_data_dir", { path }),
   saveSettings: (s: { azureClientId: string | null; downloadConcurrency: number; devOfflineAccount: string | null }) =>
