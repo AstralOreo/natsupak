@@ -134,16 +134,21 @@ fn square_icon(src: &Path) -> CmdResult<image::DynamicImage> {
     Ok(square.resize_exact(ICON_SIZE, ICON_SIZE, filter))
 }
 
+/// Square-crops and resizes `src`, writing the result to `dest` as a PNG.
+fn encode_square_png(src: &Path, dest: &Path) -> CmdResult<()> {
+    let icon = square_icon(src)?;
+    icon.save_with_format(dest, image::ImageFormat::Png)
+        .map_err(|e| CmdError(format!("Cannot save icon: {e}")))
+}
+
 /// Encodes `src` as a library icon and returns its file name,
 /// `<slug>-<sha1 prefix>.png`. Importing the same picture twice reuses
 /// the existing file.
 fn store_png(data: &DataDir, src: &Path, fallback_slug: &str) -> CmdResult<String> {
     let dir = data.icons();
     std::fs::create_dir_all(&dir)?;
-    let icon = square_icon(src)?;
     let tmp = dir.join(format!(".import-{}.png", std::process::id()));
-    icon.save_with_format(&tmp, image::ImageFormat::Png)
-        .map_err(|e| CmdError(format!("Cannot save icon: {e}")))?;
+    encode_square_png(src, &tmp)?;
     let hash = natsu_download::sha1_file(&tmp).map_err(|e| CmdError(e.to_string()))?;
     let stem = src.file_stem().map(|s| slugify(&s.to_string_lossy())).unwrap_or_default();
     let stem = if stem.is_empty() { slugify(fallback_slug) } else { stem };
@@ -164,18 +169,15 @@ fn store_png(data: &DataDir, src: &Path, fallback_slug: &str) -> CmdResult<Strin
     Ok(name)
 }
 
-/// Gives `inst` the icon in `bytes` (any image format), adding it to the library.
-pub(crate) fn set_icon_from_bytes(data: &DataDir, inst: &mut Instance, bytes: &[u8], stem: &str) -> CmdResult<()> {
+/// Gives `inst` the icon in `bytes` (any image format), straight from a
+/// modpack's own metadata. This never touches the icons library: it is not
+/// something the user picked, so it must not show up there to pick again.
+pub(crate) fn set_icon_from_bytes(_data: &DataDir, inst: &mut Instance, bytes: &[u8], stem: &str) -> CmdResult<()> {
     let tmp = std::env::temp_dir().join(format!("natsu-{}-{}.img", std::process::id(), slugify(stem)));
     std::fs::write(&tmp, bytes)?;
-    // The file's stem names the library entry, so give it a readable one.
-    let named = tmp.with_file_name(format!("{}.png", slugify(stem)));
-    std::fs::rename(&tmp, &named)?;
-    let res = store_png(data, &named, &inst.id);
-    let _ = std::fs::remove_file(&named);
-    apply_icon(data, inst, Some(res?))?;
-    inst.save()?;
-    Ok(())
+    let res = encode_square_png(&tmp, &inst.icon_file());
+    let _ = std::fs::remove_file(&tmp);
+    res
 }
 
 #[tauri::command]

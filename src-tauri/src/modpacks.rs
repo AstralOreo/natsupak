@@ -52,7 +52,9 @@ pub async fn pack_install(
         move |progress| async move { mrpack::install_version(&mr, &data, &version_id, Some(&title), Some(progress)).await }
     })
     .await?;
-    // The pack's icon from its Modrinth page (best effort: the pack works without it).
+    // The pack's icon from its Modrinth page, written straight into the instance
+    // (never the icons library: it wasn't picked by the user). Best effort: the
+    // pack works without it.
     if let Ok(mut inst) = Instance::load(&data, &report.instance_id)
         && let Some(pid) = inst.config.source.as_ref().and_then(|s| s.project_id.clone())
         && let Ok(project) = mr.project(&pid).await

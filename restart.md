@@ -1,5 +1,10 @@
 # Restart
 
+## Modpack icons kept out of the icons library (2026-11-28)
+- User decision: the `icons/` library is only for images the user imports to choose from. A modpack's own icon from Modrinth is now written straight into the instance's `profileImage` (`icons::set_icon_from_bytes`), not stored in `icons/`.
+- Declined: using API keys/credentials extracted from the PrismLauncher AppImage for CurseForge/Microsoft login testing — that's someone else's credentials, not ours to reuse. CurseForge and Microsoft login stay blocked on our own key/app approval (see `backlog.md`).
+- Checks: `cargo test --workspace` pass, clippy clean. Not run in the app.
+
 ## CurseForge-style layout + icons (2026-11-28)
 - Data dir now mirrors CurseForge: `Instances/`, `Install/{versions,libraries,assets,java,natives}`, `Downloads/`; the instance folder is the game folder; icon is `<instance>/profileImage`, copied from `icons/`. Old data migrates automatically on first start.
 - Checks: `cargo test --workspace` pass (new migration tests), clippy clean, `npm run check` 0/0. NOT run in the app: start it once to confirm the migration of the real data dir and that an instance still launches.
