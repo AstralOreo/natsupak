@@ -122,9 +122,27 @@ pub fn gpu_env(gpu: &Gpu) -> BTreeMap<String, String> {
     pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
+/// Installed memory in MB (`MemTotal` in `/proc/meminfo`), if readable.
+pub fn total_memory_mb() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    parse_mem_total(&text)
+}
+
+fn parse_mem_total(text: &str) -> Option<u64> {
+    let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
+    let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb / 1024)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_mem_total() {
+        assert_eq!(parse_mem_total("MemTotal:       32000000 kB\nMemFree: 1 kB\n"), Some(31250));
+        assert_eq!(parse_mem_total("nothing"), None);
+    }
 
     const IDS: &str = "# comment\n8086  Intel Corporation\n\ta721  Raptor Lake-P [UHD Graphics]\n\t\t1043 1234  Some subsystem\n10de  NVIDIA Corporation\n\t2560  GA106M [GeForce RTX 3060 Mobile / Max-Q]\n";
 

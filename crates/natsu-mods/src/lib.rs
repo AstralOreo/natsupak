@@ -4,8 +4,10 @@
 //! modpack import and export (M5).
 
 pub mod content;
+pub mod curseforge;
 pub mod modrinth;
 pub mod mrpack;
 
 pub use content::{InstallReport, Installed, Request, Target, Update};
+pub use curseforge::CurseForge;
 pub use modrinth::Modrinth;

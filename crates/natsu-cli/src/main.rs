@@ -65,7 +65,10 @@ enum Cmd {
     List,
     /// Save the Azure app client ID used for Microsoft sign-in (docs/AZURE.md)
     ClientId { id: String },
-    /// Import or export Modrinth modpacks (.mrpack)
+    /// Save the CurseForge API key (from console.curseforge.com), kept only in
+    /// config.toml (mode 600). Needed to import CurseForge modpacks.
+    CurseforgeKey { key: String },
+    /// Import or export modpacks (Modrinth .mrpack, CurseForge .zip)
     Pack {
         #[command(subcommand)]
         command: PackCmd,
@@ -118,7 +121,8 @@ enum ModsCmd {
 
 #[derive(Subcommand)]
 enum PackCmd {
-    /// Create a new instance from a .mrpack file
+    /// Create a new instance from a .mrpack or CurseForge .zip (detected from
+    /// the contents; CurseForge packs need `natsu curseforge-key`)
     Import {
         file: PathBuf,
         /// Instance name (default: the pack's name)
@@ -132,10 +136,17 @@ enum PackCmd {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Write an instance to a .mrpack file
+    /// Write an instance as a modpack
     Export {
         instance: String,
         out: PathBuf,
+        /// mrpack (Modrinth), curseforge (CurseForge .zip, needs the API key)
+        /// or zip (CurseForge layout with every file bundled, no downloads)
+        #[arg(long, default_value = "mrpack")]
+        format: String,
+        /// Recommended memory in MB (CurseForge formats)
+        #[arg(long)]
+        ram: Option<u32>,
         /// Pack name (default: the instance's name)
         #[arg(long)]
         name: Option<String>,
@@ -143,8 +154,9 @@ enum PackCmd {
         version: String,
         #[arg(long)]
         summary: Option<String>,
-        /// Paths in the game folder to bundle (repeatable; default: config,
-        /// defaultconfigs, kubejs, scripts, options.txt, servers.dat)
+        /// Paths in the game folder to export (repeatable; default: mods,
+        /// resourcepacks, shaderpacks, config, defaultconfigs, kubejs,
+        /// scripts, options.txt, servers.dat)
         #[arg(long = "include", value_name = "PATH")]
         include: Vec<String>,
     },
@@ -186,6 +198,12 @@ async fn main() -> Result<()> {
             println!("Azure client ID saved to {}", Config::path()?.display());
             return Ok(());
         }
+        Cmd::CurseforgeKey { key } => {
+            config.curseforge_api_key = Some(key.trim().to_owned());
+            config.save()?;
+            println!("CurseForge API key saved to {}", Config::path()?.display());
+            return Ok(());
+        }
         _ => {}
     }
 
@@ -200,10 +218,10 @@ async fn main() -> Result<()> {
     };
 
     match cli.command {
-        Cmd::Init { .. } | Cmd::ClientId { .. } => unreachable!(),
+        Cmd::Init { .. } | Cmd::ClientId { .. } | Cmd::CurseforgeKey { .. } => unreachable!(),
         Cmd::Account { command } => account(&auth(), command).await?,
         Cmd::Mods { command } => mods(&dl, &data, command).await?,
-        Cmd::Pack { command } => pack(&dl, &data, command).await?,
+        Cmd::Pack { command } => pack(&dl, &data, config.curseforge_api_key.as_deref(), command).await?,
         Cmd::Versions { all, limit } => {
             let manifest = fetch_manifest(&dl, &data).await?;
             println!("latest release: {}  snapshot: {}", manifest.latest.release, manifest.latest.snapshot);
@@ -387,9 +405,13 @@ async fn mods(dl: &Downloader, data: &DataDir, cmd: ModsCmd) -> Result<()> {
     Ok(())
 }
 
-async fn pack(dl: &Downloader, data: &DataDir, cmd: PackCmd) -> Result<()> {
-    use natsu_mods::{Modrinth, mrpack};
+async fn pack(dl: &Downloader, data: &DataDir, cf_key: Option<&str>, cmd: PackCmd) -> Result<()> {
+    use natsu_mods::{CurseForge, Modrinth, curseforge, mrpack};
     let mr = Modrinth::new(dl.clone());
+    let cf = || -> Result<CurseForge> {
+        let key = cf_key.context("CurseForge needs an API key: run `natsu curseforge-key <key>`")?;
+        Ok(CurseForge::new(dl.clone(), key))
+    };
     match cmd {
         PackCmd::Import { .. } | PackCmd::Install { .. } => {
             let progress: natsu_download::ProgressFn = std::sync::Arc::new(|p| {
@@ -399,9 +421,14 @@ async fn pack(dl: &Downloader, data: &DataDir, cmd: PackCmd) -> Result<()> {
                 }
             });
             let r = match cmd {
-                PackCmd::Import { file, name } => {
-                    mrpack::import(&mr, data, &file, name.as_deref(), None, Some(progress)).await?
-                }
+                PackCmd::Import { file, name } => match curseforge::detect(&file)? {
+                    curseforge::PackKind::Modrinth => {
+                        mrpack::import(&mr, data, &file, name.as_deref(), None, Some(progress)).await?
+                    }
+                    curseforge::PackKind::CurseForge => {
+                        curseforge::import(&cf()?, &mr, data, &file, name.as_deref(), Some(progress)).await?
+                    }
+                },
                 PackCmd::Install { version_id, name } => {
                     mrpack::install_version(&mr, data, &version_id, name.as_deref(), Some(progress)).await?
                 }
@@ -419,30 +446,38 @@ async fn pack(dl: &Downloader, data: &DataDir, cmd: PackCmd) -> Result<()> {
             for s in r.skipped {
                 println!("skipped server-only {s}");
             }
+            for s in r.unavailable {
+                println!("download by hand (distribution disabled): {s}");
+            }
         }
         PackCmd::Export {
             instance,
             out,
+            format,
+            ram,
             name,
             version,
             summary,
             include,
         } => {
             let inst = Instance::load(data, &instance)?;
-            let include = if include.is_empty() {
-                mrpack::DEFAULT_INCLUDES.iter().map(|s| s.to_string()).collect()
-            } else {
-                include
-            };
+            let include = if include.is_empty() { mrpack::default_selection() } else { include };
             let opts = mrpack::ExportOptions {
                 name: name.unwrap_or_else(|| inst.config.name.clone()),
                 version,
                 summary,
                 include,
+                recommended_ram: ram,
+                author: None,
             };
-            let r = mrpack::export(&mr, &inst, &out, &opts).await?;
+            let (r, site) = match format.as_str() {
+                "mrpack" => (mrpack::export(&mr, &inst, &out, &opts).await?, "Modrinth"),
+                "curseforge" => (curseforge::export(Some(&cf()?), &inst, &out, &opts).await?, "CurseForge"),
+                "zip" => (curseforge::export(None, &inst, &out, &opts).await?, "no"),
+                other => anyhow::bail!("unknown format `{other}` (mrpack, curseforge or zip)"),
+            };
             println!(
-                "Wrote {}: {} Modrinth downloads, {} bundled files",
+                "Wrote {}: {} {site} downloads, {} bundled files",
                 out.display(),
                 r.linked,
                 r.overrides

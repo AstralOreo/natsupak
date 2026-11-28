@@ -69,6 +69,8 @@ export interface SystemInfo {
   wrappers: Record<string, boolean>;
   /** Default GPU first. */
   gpus: Gpu[];
+  /** Installed memory in MB (0 when unknown). */
+  memory_mb: number;
 }
 
 /** Setting groups an instance sets itself instead of following the globals. */

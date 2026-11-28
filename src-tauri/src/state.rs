@@ -100,6 +100,14 @@ impl AppState {
         ))
     }
 
+    /// The CurseForge client, if an API key is configured.
+    pub fn curseforge(&self) -> CmdResult<natsu_mods::CurseForge> {
+        match self.config().curseforge_api_key.filter(|k| !k.trim().is_empty()) {
+            Some(key) => Ok(natsu_mods::CurseForge::new(self.dl(), key.trim())),
+            None => err("CurseForge needs an API key: run `natsu curseforge-key <key>` (it is kept in config.toml)"),
+        }
+    }
+
     pub fn next_task_id(&self) -> u64 {
         self.next_task.fetch_add(1, Ordering::Relaxed)
     }

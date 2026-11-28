@@ -95,6 +95,10 @@ fn safe_rel(p: &str) -> Option<PathBuf> {
     ok.then(|| path.to_owned())
 }
 
+pub(crate) fn safe_rel_pub(p: &str) -> Option<PathBuf> {
+    safe_rel(p.trim_matches('/'))
+}
+
 const LOADER_KEYS: [(&str, LoaderKind); 4] = [
     ("fabric-loader", LoaderKind::Fabric),
     ("quilt-loader", LoaderKind::Quilt),
@@ -206,11 +210,15 @@ pub struct ImportReport {
     pub overrides: usize,
     /// Files left out because they are server-only.
     pub skipped: Vec<String>,
+    /// Files that could not be downloaded automatically (CurseForge files
+    /// whose authors disabled third-party downloads): "name — page URL".
+    #[serde(default)]
+    pub unavailable: Vec<String>,
 }
 
 /// The full loader version (as `instance.toml` stores it) for the version a
 /// pack names.
-async fn resolve_loader(mr: &Modrinth, kind: LoaderKind, wanted: &str, minecraft: &str) -> Result<Loader> {
+pub(crate) async fn resolve_loader(mr: &Modrinth, kind: LoaderKind, wanted: &str, minecraft: &str) -> Result<Loader> {
     let list = natsu_loaders::list_versions(mr.downloader(), kind, minecraft).await?;
     let found = list.iter().find(|v| v.version == wanted || v.display == wanted);
     match found {
@@ -226,7 +234,7 @@ async fn resolve_loader(mr: &Modrinth, kind: LoaderKind, wanted: &str, minecraft
 }
 
 /// Creates an instance for `name`, adding " (2)", " (3)"… if it is taken.
-fn create_unique(data: &DataDir, name: &str, minecraft: &str, loader: Option<Loader>) -> Result<Instance> {
+pub(crate) fn create_unique(data: &DataDir, name: &str, minecraft: &str, loader: Option<Loader>) -> Result<Instance> {
     for n in 1..100 {
         let candidate = if n == 1 { name.to_owned() } else { format!("{name} ({n})") };
         match Instance::create(data, &candidate, minecraft, loader.clone()) {
@@ -287,6 +295,7 @@ pub async fn import(
             downloaded,
             overrides,
             skipped,
+            unavailable: Vec::new(),
         }),
         Err(e) => {
             let _ = std::fs::remove_dir_all(&inst.dir);
@@ -393,8 +402,44 @@ pub struct ExportOptions {
     pub name: String,
     pub version: String,
     pub summary: Option<String>,
-    /// Extra paths (relative to the game directory) to add as overrides.
+    /// What to export: files and folders relative to the game directory.
+    /// Content (mods, resource packs, shaders) inside them is linked when the
+    /// format and the site allow it; everything else is bundled.
     pub include: Vec<String>,
+    /// Memory recommendation in MB (CurseForge formats only).
+    pub recommended_ram: Option<u32>,
+    pub author: Option<String>,
+}
+
+/// The default selection: content folders plus the usual config folders.
+pub fn default_selection() -> Vec<String> {
+    content::FOLDERS
+        .iter()
+        .map(|(f, _)| f.to_string())
+        .chain(DEFAULT_INCLUDES.iter().map(|s| s.to_string()))
+        .collect()
+}
+
+/// Expands the selected paths into `(relative path, file)` pairs, sorted and
+/// without duplicates. Launcher files, symlinks and disabled content are left
+/// out; missing paths are ignored.
+pub fn selected_files(inst: &Instance, include: &[String]) -> Result<Vec<(String, PathBuf)>> {
+    let game_dir = inst.game_dir();
+    let mut out = Vec::new();
+    for p in include {
+        let rel = safe_rel(p.trim_matches('/'))
+            .ok_or_else(|| Error::Invalid(format!("not a path inside the instance: {p}")))?;
+        let rel_s = rel.to_string_lossy().replace('\\', "/");
+        collect(&game_dir.join(&rel), &rel_s, &mut out)?;
+    }
+    let launcher = natsu_core::instance::LAUNCHER_ENTRIES;
+    out.retain(|(rel, _)| {
+        let top = rel.split('/').next().unwrap_or("");
+        !launcher.contains(&top) && !rel.ends_with(".disabled")
+    });
+    out.sort();
+    out.dedup_by(|a, b| a.0 == b.0);
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -469,13 +514,14 @@ pub fn write_pack(out: &Path, index: &Index, entries: &[(String, PathBuf)]) -> R
 /// other enabled content and `opts.include` are bundled as overrides.
 /// Disabled files are left out.
 pub async fn export(mr: &Modrinth, inst: &Instance, out: &Path, opts: &ExportOptions) -> Result<ExportReport> {
-    let include: Vec<PathBuf> = opts
-        .include
-        .iter()
-        .map(|p| safe_rel(p.trim_matches('/')).ok_or_else(|| Error::Invalid(format!("not a path inside the instance: {p}"))))
-        .collect::<Result<_>>()?;
+    let selected = selected_files(inst, &opts.include)?;
+    let chosen: HashSet<&str> = selected.iter().map(|(r, _)| r.as_str()).collect();
     let target = Target::of(inst);
-    let items: Vec<_> = content::scan(mr, &target).await?.into_iter().filter(|i| i.enabled).collect();
+    let items: Vec<_> = content::scan(mr, &target)
+        .await?
+        .into_iter()
+        .filter(|i| i.enabled && chosen.contains(format!("{}/{}", i.folder, i.file).as_str()))
+        .collect();
     let hashes: Vec<String> = items.iter().filter(|i| i.project_id.is_some()).map(|i| i.sha1.clone()).collect();
     let known = mr.versions_by_hash(&hashes).await.unwrap_or_default();
     // Which sides each project supports; left out of the index when unknown.
@@ -491,41 +537,34 @@ pub async fn export(mr: &Modrinth, inst: &Instance, out: &Path, opts: &ExportOpt
         }
     }
 
-    let game_dir = inst.game_dir();
     let mut files = Vec::new();
-    let mut entries = Vec::new();
-    let mut linked = HashSet::new();
+    let mut linked: HashSet<String> = HashSet::new();
     for i in &items {
         let rel = format!("{}/{}", i.folder, i.file);
         let remote = known
             .get(&i.sha1)
             .and_then(|v| v.files.iter().find(|f| f.hashes.sha1 == i.sha1))
             .and_then(|f| Some((f, f.hashes.sha512.clone()?)));
-        match remote {
-            Some((f, sha512)) => {
-                let env = known.get(&i.sha1).and_then(|v| sides.get(&v.project_id)).cloned();
-                files.push(PackFile {
-                    path: rel.clone(),
-                    hashes: PackHashes {
-                        sha1: i.sha1.clone(),
-                        sha512,
-                    },
-                    env,
-                    downloads: vec![f.url.clone()],
-                    file_size: f.size,
-                });
-                linked.insert(game_dir.join(&rel));
-            }
-            None => entries.push((format!("{OVERRIDES}/{rel}"), game_dir.join(&rel))),
+        if let Some((f, sha512)) = remote {
+            let env = known.get(&i.sha1).and_then(|v| sides.get(&v.project_id)).cloned();
+            files.push(PackFile {
+                path: rel.clone(),
+                hashes: PackHashes {
+                    sha1: i.sha1.clone(),
+                    sha512,
+                },
+                env,
+                downloads: vec![f.url.clone()],
+                file_size: f.size,
+            });
+            linked.insert(rel);
         }
     }
-    for p in &include {
-        let zip_path = format!("{OVERRIDES}/{}", p.to_string_lossy());
-        collect(&game_dir.join(p), &zip_path, &mut entries)?;
-    }
-    // An included folder may cover content that is already linked or bundled.
-    let mut seen = HashSet::new();
-    entries.retain(|(name, src)| !linked.contains(src) && seen.insert(name.clone()));
+    let entries: Vec<(String, PathBuf)> = selected
+        .into_iter()
+        .filter(|(rel, _)| !linked.contains(rel))
+        .map(|(rel, path)| (format!("{OVERRIDES}/{rel}"), path))
+        .collect();
 
     let mc = &inst.config.minecraft_version;
     let mut dependencies = BTreeMap::from([("minecraft".to_owned(), mc.clone())]);
