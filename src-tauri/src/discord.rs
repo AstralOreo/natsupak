@@ -1,12 +1,14 @@
 //! Discord Rich Presence. The UI says what is on screen (`discord_set_activity`);
 //! a background thread owns the Discord connection, connects when Discord is
-//! running (and again whenever it restarts), and sends at most one update
-//! every few seconds, always the latest one (Discord rate-limits updates).
+//! running (and again whenever it restarts), and sends the latest activity
+//! right away while within Discord's rate limit (5 updates per 20 s); past
+//! it, only the newest pending activity is sent once a slot frees up.
 //!
 //! Nothing is sent without an application id, or when the user turned
 //! presence off in Settings.
 
 use std::{
+    collections::VecDeque,
     sync::{Mutex, mpsc},
     time::{Duration, Instant},
 };
@@ -27,8 +29,11 @@ pub const DEFAULT_APP_ID: Option<&str> = Some("1576197154903687192");
 /// Image key of the logo uploaded to the Discord application's Rich Presence
 /// assets.
 const LOGO: &str = "logo";
-const MIN_GAP: Duration = Duration::from_secs(4);
-const RETRY: Duration = Duration::from_secs(15);
+/// Discord accepts 5 activity updates per 20 s.
+const BURST: usize = 5;
+const WINDOW: Duration = Duration::from_secs(20);
+/// How often to look for Discord when it is not running.
+const RETRY: Duration = Duration::from_secs(5);
 
 /// What the UI wants shown, already worded.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -97,13 +102,34 @@ pub fn effective_app_id(cfg: &natsu_core::config::Config) -> Option<String> {
 fn run(rx: mpsc::Receiver<Msg>, mut app_id: Option<String>) {
     let mut client: Option<DiscordIpcClient> = None;
     let mut wanted: Option<Presence> = None;
-    // What Discord currently shows (`Some(None)`: cleared).
-    let mut shown: Option<Option<Presence>> = None;
-    let mut last_send = Instant::now() - MIN_GAP;
-    let mut last_try = Instant::now() - RETRY;
+    // What Discord shows for us; nothing until we send something.
+    let mut shown: Option<Presence> = None;
+    let mut sends: VecDeque<Instant> = VecDeque::new();
+    let mut last_try: Option<Instant> = None;
     loop {
-        let wait = if shown.as_ref() == Some(&wanted) { RETRY } else { MIN_GAP / 4 };
-        match rx.recv_timeout(wait) {
+        let now = Instant::now();
+        while sends.front().is_some_and(|t| now.duration_since(*t) >= WINDOW) {
+            sends.pop_front();
+        }
+        // How long until there is something to do.
+        let wait = if app_id.is_none() || shown == wanted {
+            None
+        } else if client.is_none() && last_try.is_some_and(|t| now.duration_since(t) < RETRY) {
+            last_try.map(|t| RETRY - now.duration_since(t))
+        } else if sends.len() >= BURST {
+            sends.front().map(|t| WINDOW - now.duration_since(*t))
+        } else {
+            Some(Duration::ZERO)
+        };
+        let msg = match wait {
+            None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+            Some(d) if d.is_zero() => rx.try_recv().map_err(|e| match e {
+                mpsc::TryRecvError::Empty => mpsc::RecvTimeoutError::Timeout,
+                mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
+            }),
+            Some(d) => rx.recv_timeout(d),
+        };
+        match msg {
             Ok(Msg::AppId(id)) => {
                 if id != app_id {
                     if let Some(mut c) = client.take() {
@@ -111,22 +137,27 @@ fn run(rx: mpsc::Receiver<Msg>, mut app_id: Option<String>) {
                     }
                     app_id = id;
                     shown = None;
-                    last_try = Instant::now() - RETRY;
+                    last_try = None;
                 }
+                continue;
             }
-            Ok(Msg::Show(p)) => wanted = p,
+            Ok(Msg::Show(p)) => {
+                wanted = p;
+                // Take every message already queued: only the newest counts.
+                continue;
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         let Some(id) = app_id.as_deref() else { continue };
-        if shown.as_ref() == Some(&wanted) || last_send.elapsed() < MIN_GAP {
+        if shown == wanted || sends.len() >= BURST {
             continue;
         }
         if client.is_none() {
-            if last_try.elapsed() < RETRY {
+            if last_try.is_some_and(|t| t.elapsed() < RETRY) {
                 continue;
             }
-            last_try = Instant::now();
+            last_try = Some(Instant::now());
             let mut c = DiscordIpcClient::new(id);
             if c.connect().is_err() {
                 continue; // Discord is not running; try again later.
@@ -138,14 +169,15 @@ fn run(rx: mpsc::Receiver<Msg>, mut app_id: Option<String>) {
             Some(p) => c.set_activity(activity(p)),
             None => c.clear_activity(),
         };
-        last_send = Instant::now();
+        sends.push_back(Instant::now());
         match res {
-            Ok(()) => shown = Some(wanted.clone()),
+            Ok(()) => shown = wanted.clone(),
             Err(_) => {
-                // Discord closed: reconnect on the next round.
+                // Discord closed: it shows nothing now; reconnect next round.
                 let _ = c.close();
                 client = None;
                 shown = None;
+                last_try = None;
             }
         }
     }
@@ -233,8 +265,10 @@ mod tests {
     #[test]
     #[ignore]
     fn discord_live() {
+        let t = Instant::now();
         let mut c = DiscordIpcClient::new(DEFAULT_APP_ID.unwrap());
         c.connect().expect("Discord is not running or refuses Rich Presence");
+        eprintln!("connected in {:?}", t.elapsed());
         let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
         let p = Presence {
             details: "Testing Natsupak".into(),
@@ -247,9 +281,28 @@ mod tests {
             ..Default::default()
         };
         c.set_activity(activity(&p)).expect("set_activity");
+        eprintln!("activity set {:?} after start", t.elapsed());
         std::thread::sleep(Duration::from_secs(10));
         c.clear_activity().expect("clear_activity");
         c.close().ok();
+    }
+
+    /// The thread path as the app uses it at startup: an empty presence
+    /// first, then the real one, which must go out at once.
+    /// `cargo test -p natsupak -- --ignored discord_thread_live --nocapture`
+    #[test]
+    #[ignore]
+    fn discord_thread_live() {
+        let d = Discord::start(DEFAULT_APP_ID.map(str::to_owned));
+        d.show(None);
+        d.show(Some(Presence {
+            details: "In the launcher".into(),
+            state: Some("Home (thread test)".into()),
+            ..Default::default()
+        }));
+        std::thread::sleep(Duration::from_secs(6));
+        d.show(None);
+        std::thread::sleep(Duration::from_secs(1));
     }
 
     #[test]
