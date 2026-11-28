@@ -5,7 +5,7 @@
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Cursor, Read},
+    io::{Cursor, Read, Seek},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex},
 };
@@ -20,7 +20,8 @@ use crate::state::{AppState, CmdResult, err};
 
 const DISABLED: &str = ".disabled";
 const ICON_PX: u32 = 64;
-const MAX_ICON_BYTES: u64 = 2 * 1024 * 1024;
+/// Some mods ship 4096² or 16-bit logos of several MB.
+const MAX_ICON_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Serialize)]
 pub struct ModEntry {
@@ -49,6 +50,8 @@ pub struct ModsDto {
 
 #[derive(Default, Clone)]
 struct Meta {
+    /// Mod id, used to find an icon the metadata does not name.
+    id: Option<String>,
     name: Option<String>,
     version: Option<String>,
     authors: Vec<String>,
@@ -210,9 +213,12 @@ pub(crate) fn read_mods(dir: &Path) -> Vec<ModEntry> {
     out
 }
 
-type Jar = zip::ZipArchive<File>;
+type Jar<R> = zip::ZipArchive<R>;
 
-fn entry_bytes(jar: &mut Jar, name: &str, limit: u64) -> Option<Vec<u8>> {
+/// Nested jars bigger than this are not unpacked to look for metadata.
+const MAX_NESTED_BYTES: u64 = 64 * 1024 * 1024;
+
+fn entry_bytes<R: Read + Seek>(jar: &mut Jar<R>, name: &str, limit: u64) -> Option<Vec<u8>> {
     let f = jar.by_name(name).ok()?;
     if f.size() > limit {
         return None;
@@ -222,19 +228,58 @@ fn entry_bytes(jar: &mut Jar, name: &str, limit: u64) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-fn entry_text(jar: &mut Jar, name: &str) -> Option<String> {
+fn entry_text<R: Read + Seek>(jar: &mut Jar<R>, name: &str) -> Option<String> {
     let b = entry_bytes(jar, name, 1024 * 1024)?;
     Some(String::from_utf8_lossy(&b).into_owned())
 }
 
 fn read_jar(path: &Path) -> Option<(Meta, Option<String>)> {
     let mut jar = zip::ZipArchive::new(File::open(path).ok()?).ok()?;
+    if let Some(found) = read_archive(&mut jar) {
+        return Some(found);
+    }
+    // A container jar (Kotlin for Forge "-all", Sinytra Connector "-full",
+    // Essential, "-standalone" builds) carries its mod in a nested jar.
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    nested_jars(&mut jar, &stem)
+        .into_iter()
+        .find_map(|name| {
+            let bytes = entry_bytes(&mut jar, &name, MAX_NESTED_BYTES)?;
+            read_archive(&mut zip::ZipArchive::new(Cursor::new(bytes)).ok()?)
+        })
+}
+
+/// Jars inside a jar (jar-in-jar folders, or the root for Essential), the
+/// ones whose name looks most like the outer file first.
+fn nested_jars<R: Read + Seek>(jar: &mut Jar<R>, outer_stem: &str) -> Vec<String> {
+    let mut names: Vec<String> = jar
+        .file_names()
+        .filter(|n| {
+            n.to_ascii_lowercase().ends_with(".jar")
+                && (n.starts_with("META-INF/jarjar/") || n.starts_with("META-INF/jars/") || !n.contains('/'))
+        })
+        .map(str::to_owned)
+        .collect();
+    let shared = |n: &str| {
+        let base = n.rsplit('/').next().unwrap_or(n).to_lowercase();
+        let base = base.rsplit_once('.').map_or(base.as_str(), |(b, _)| b).to_owned();
+        // Compare after a "group." prefix such as "org.sinytra.".
+        let tail = base.rsplit('.').find(|p| p.chars().next().is_some_and(char::is_alphabetic));
+        let common = |a: &str| a.chars().zip(outer_stem.chars()).take_while(|(x, y)| x == y).count();
+        common(&base).max(tail.map_or(0, common))
+    };
+    names.sort_by_cached_key(|n| std::cmp::Reverse(shared(n)));
+    names
+}
+
+/// Metadata and icon from the mod files at the root of one archive.
+fn read_archive<R: Read + Seek>(jar: &mut Jar<R>) -> Option<(Meta, Option<String>)> {
     let mut meta = None;
-    if let Some(t) = entry_text(&mut jar, "fabric.mod.json") {
+    if let Some(t) = entry_text(jar, "fabric.mod.json") {
         meta = fabric(&t);
     }
     if meta.is_none()
-        && let Some(t) = entry_text(&mut jar, "quilt.mod.json")
+        && let Some(t) = entry_text(jar, "quilt.mod.json")
     {
         meta = quilt(&t);
     }
@@ -243,13 +288,13 @@ fn read_jar(path: &Path) -> Option<(Meta, Option<String>)> {
         ("META-INF/mods.toml", "forge"),
     ] {
         if meta.is_none()
-            && let Some(t) = entry_text(&mut jar, file)
+            && let Some(t) = entry_text(jar, file)
         {
             meta = forge(&t, loader);
             if let Some(m) = meta.as_mut()
                 && m.version.as_deref().is_some_and(|v| v.contains("${"))
             {
-                m.version = entry_text(&mut jar, "META-INF/MANIFEST.MF").and_then(|mf| {
+                m.version = entry_text(jar, "META-INF/MANIFEST.MF").and_then(|mf| {
                     mf.lines()
                         .find_map(|l| l.strip_prefix("Implementation-Version:"))
                         .map(|v| v.trim().to_owned())
@@ -258,18 +303,135 @@ fn read_jar(path: &Path) -> Option<(Meta, Option<String>)> {
         }
     }
     if meta.is_none()
-        && let Some(t) = entry_text(&mut jar, "mcmod.info")
+        && let Some(t) = entry_text(jar, "mcmod.info")
     {
         meta = mcmod(&t);
     }
     let meta = meta?;
-    let icon = meta
-        .icon_path
-        .as_deref()
-        .map(|p| p.trim_start_matches('/'))
-        .and_then(|p| entry_bytes(&mut jar, p, MAX_ICON_BYTES))
-        .and_then(|b| icon_data_url(&b));
+    let icon = icon_candidates(&meta).iter().find_map(|c| {
+        let name = if c == ROOT_IMAGE {
+            root_image(jar, meta.id.as_deref())?
+        } else {
+            find_entry(jar, c)?
+        };
+        entry_bytes(jar, &name, MAX_ICON_BYTES).and_then(|b| icon_data_url(&b))
+    });
     Some((meta, icon))
+}
+
+/// Where a mod's icon may be, best first: the declared path (tidied: Forge
+/// mods write "/logo.png" or "../assets/x/logo.png"), then the places mods
+/// commonly keep one when they declare none or a wrong one.
+fn icon_candidates(meta: &Meta) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(p) = meta.icon_path.as_deref() {
+        let mut p = p.trim();
+        loop {
+            let next = p.trim_start_matches('/').trim_start_matches("./").trim_start_matches("../");
+            if next == p {
+                break;
+            }
+            p = next;
+        }
+        if !p.is_empty() {
+            out.push(p.to_owned());
+            // The declared name in another folder, e.g. a renamed assets folder.
+            let base = p.rsplit('/').next().unwrap_or(p);
+            out.push(format!("*/{base}"));
+        }
+    }
+    if let Some(id) = meta.id.as_deref() {
+        for c in [
+            format!("assets/{id}/icon.png"),
+            format!("assets/{id}/logo.png"),
+            format!("{id}.png"),
+            format!("{id}_logo.png"),
+            format!("{id}_icon.png"),
+            format!("logo_{id}.png"),
+        ] {
+            out.push(c);
+        }
+    }
+    for c in ["icon.png", "logo.png", "icon/icon.png", "*/icon.png", "*/logo.png", ROOT_IMAGE, "pack.png"] {
+        out.push(c.to_owned());
+    }
+    out
+}
+
+/// Candidate meaning "an image at the root or in META-INF named like the mod
+/// or a logo" (`jei-icon.png`, `oceans_delight_logo.png`, `META-INF/x.png`).
+const ROOT_IMAGE: &str = "<root image>";
+
+fn root_image<R: Read + Seek>(jar: &Jar<R>, id: Option<&str>) -> Option<String> {
+    let squash = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+    let id = id.map(squash).filter(|i| i.len() >= 3);
+    jar.file_names()
+        .filter_map(|n| {
+            let l = n.to_lowercase();
+            let base = l.strip_prefix("meta-inf/").unwrap_or(&l);
+            let stem = base.strip_suffix(".png").filter(|b| !b.contains('/'))?;
+            let named = stem.contains("logo") || stem.contains("icon");
+            let ours = id.as_deref().is_some_and(|i| squash(stem).contains(i));
+            (named || ours).then(|| (ours as u8 * 2 + named as u8, n.to_owned()))
+        })
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, n)| n)
+}
+
+/// The entry named `want`, ignoring case; `*/name` finds `name` in any
+/// folder.
+fn find_entry<R: Read + Seek>(jar: &mut Jar<R>, want: &str) -> Option<String> {
+    if jar.index_for_name(want).is_some() {
+        return Some(want.to_owned());
+    }
+    let want = want.to_lowercase();
+    let mut names = jar.file_names();
+    match want.strip_prefix("*/") {
+        Some(base) => names
+            .find(|n| {
+                let l = n.to_lowercase();
+                // A plain "icon.png" in the game textures is a GUI sprite;
+                // a declared name like "mod_logo.png" is the mod's own.
+                l.rsplit('/').next() == Some(base)
+                    && (!l.contains("/textures/") || !matches!(base, "icon.png" | "logo.png"))
+            })
+            .map(str::to_owned),
+        None => names.find(|n| n.to_lowercase() == want).map(str::to_owned),
+    }
+}
+
+/// Mod metadata as the loaders read it: they accept raw line breaks and tabs
+/// inside JSON strings, which a strict parser rejects.
+fn lenient_json(text: &str) -> Option<Value> {
+    let text = text.trim_start_matches('\u{feff}');
+    if let Ok(v) = serde_json::from_str(text) {
+        return Some(v);
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    let (mut in_str, mut escaped) = (false, false);
+    for c in text.chars() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_str = false;
+            } else if c.is_control() {
+                match c {
+                    '\n' => out.push_str("\\n"),
+                    '\r' => {}
+                    '\t' => out.push_str("\\t"),
+                    _ => {}
+                }
+                continue;
+            }
+        } else if c == '"' {
+            in_str = true;
+        }
+        out.push(c);
+    }
+    serde_json::from_str(&out).ok()
 }
 
 fn icon_data_url(bytes: &[u8]) -> Option<String> {
@@ -304,7 +466,7 @@ fn icon_of(v: &Value) -> Option<String> {
 }
 
 fn fabric(text: &str) -> Option<Meta> {
-    let v: Value = serde_json::from_str(text).ok()?;
+    let v = lenient_json(text)?;
     let authors = v["authors"]
         .as_array()
         .map(|a| {
@@ -314,6 +476,7 @@ fn fabric(text: &str) -> Option<Meta> {
         })
         .unwrap_or_default();
     Some(Meta {
+        id: str_of(&v["id"]),
         name: str_of(&v["name"]).or_else(|| str_of(&v["id"])),
         version: str_of(&v["version"]),
         authors,
@@ -324,7 +487,7 @@ fn fabric(text: &str) -> Option<Meta> {
 }
 
 fn quilt(text: &str) -> Option<Meta> {
-    let v: Value = serde_json::from_str(text).ok()?;
+    let v = lenient_json(text)?;
     let ql = &v["quilt_loader"];
     let md = &ql["metadata"];
     let authors = md["contributors"]
@@ -332,6 +495,7 @@ fn quilt(text: &str) -> Option<Meta> {
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
     Some(Meta {
+        id: str_of(&ql["id"]),
         name: str_of(&md["name"]).or_else(|| str_of(&ql["id"])),
         version: str_of(&ql["version"]),
         authors,
@@ -355,6 +519,7 @@ fn forge(text: &str, loader: &'static str) -> Option<Meta> {
         .map(|a| a.split(',').map(|x| x.trim().to_owned()).filter(|x| !x.is_empty()).collect())
         .unwrap_or_default();
     Some(Meta {
+        id: s("modId"),
         name: s("displayName").or_else(|| s("modId")),
         version: s("version"),
         authors,
@@ -365,7 +530,7 @@ fn forge(text: &str, loader: &'static str) -> Option<Meta> {
 }
 
 fn mcmod(text: &str) -> Option<Meta> {
-    let v: Value = serde_json::from_str(text).ok()?;
+    let v = lenient_json(text)?;
     let m = v.as_array().and_then(|a| a.first()).or_else(|| v["modList"].as_array()?.first())?;
     let authors = m["authorList"]
         .as_array()
@@ -373,6 +538,7 @@ fn mcmod(text: &str) -> Option<Meta> {
         .map(|a| a.iter().filter_map(str_of).collect())
         .unwrap_or_default();
     Some(Meta {
+        id: str_of(&m["modid"]),
         name: str_of(&m["name"]).or_else(|| str_of(&m["modid"])),
         version: str_of(&m["version"]),
         authors,
@@ -408,6 +574,101 @@ mod tests {
         assert_eq!(m.name.as_deref(), Some("Just Enough Items"));
         assert_eq!(m.authors, ["mezz", "x"]);
         assert_eq!(m.icon_path.as_deref(), Some("logo.png"));
+    }
+
+    fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in entries {
+            w.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(data).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    }
+
+    fn png() -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image::RgbaImage::new(128, 128).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    /// A custom mod: metadata with raw line breaks (accepted by Fabric), no
+    /// declared icon, the icon at the usual place, inside a container jar.
+    #[test]
+    fn custom_jar_name_and_icon() {
+        let inner = zip_of(&[
+            (
+                "fabric.mod.json",
+                b"{\"id\":\"mymod\",\"name\":\"My Mod\",\"description\":\"line one\nline\ttwo\"}",
+            ),
+            ("assets/mymod/icon.png", &png()),
+            ("assets/mymod/textures/gui/icon.png", b"not this"),
+        ]);
+        let outer = zip_of(&[
+            ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n"),
+            ("META-INF/jarjar/other-lib-1.0.jar", &zip_of(&[])),
+            ("META-INF/jarjar/mymod-1.0.jar", &inner),
+        ]);
+        let dir = std::env::temp_dir().join(format!("natsu-jar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("mymod-1.0-all.jar");
+        std::fs::write(&path, outer).unwrap();
+        let (meta, icon) = read_jar(&path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(meta.name.as_deref(), Some("My Mod"));
+        assert_eq!(meta.description.as_deref(), Some("line one\nline\ttwo"));
+        let icon = icon.expect("icon found without a declared path");
+        assert!(icon.starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn icon_paths_are_tidied() {
+        let meta = Meta {
+            id: Some("x".into()),
+            icon_path: Some("../assets/x/logo.png".into()),
+            ..Meta::default()
+        };
+        let c = icon_candidates(&meta);
+        assert_eq!(c[0], "assets/x/logo.png");
+        assert_eq!(c[1], "*/logo.png");
+        assert!(c.contains(&"assets/x/icon.png".to_owned()));
+        let mut jar = zip::ZipArchive::new(Cursor::new(zip_of(&[("jei-icon.png", b""), ("Assets/X/Logo.png", b"")])))
+            .unwrap();
+        assert_eq!(find_entry(&mut jar, "assets/x/logo.png").as_deref(), Some("Assets/X/Logo.png"));
+        assert_eq!(root_image(&jar, Some("jei")).as_deref(), Some("jei-icon.png"));
+    }
+
+    /// Reads every jar under `NATSU_SCAN_DIR` and lists the ones that end up
+    /// without a name from their metadata or without an icon.
+    #[test]
+    #[ignore]
+    fn scan_real_jars() {
+        let root = std::env::var("NATSU_SCAN_DIR").expect("NATSU_SCAN_DIR");
+        let mut stack = vec![PathBuf::from(root)];
+        let (mut total, mut no_meta, mut no_icon) = (0, Vec::new(), Vec::new());
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                let n = e.file_name().to_string_lossy().into_owned();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if is_mod_file(&n) && p.parent().is_some_and(|d| d.ends_with("mods")) {
+                    total += 1;
+                    match read_jar(&p) {
+                        None => no_meta.push(p.display().to_string()),
+                        Some((m, None)) => no_icon.push(format!("{} (icon: {:?})", p.display(), m.icon_path)),
+                        Some(_) => {}
+                    }
+                }
+            }
+        }
+        println!("jars {total}, no metadata {}, no icon {}", no_meta.len(), no_icon.len());
+        for p in &no_meta {
+            println!("NOMETA {p}");
+        }
+        for p in &no_icon {
+            println!("NOICON {p}");
+        }
     }
 
     #[test]
