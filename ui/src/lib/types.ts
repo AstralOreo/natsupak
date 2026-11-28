@@ -383,7 +383,7 @@ export interface InstallReport {
   notes: string[];
 }
 
-// Modpacks (.mrpack)
+// Modpacks (.mrpack, CurseForge .zip)
 
 export interface ImportReport {
   instance_id: string;
@@ -394,13 +394,22 @@ export interface ImportReport {
   overrides: number;
   /** Server-only files left out. */
   skipped: string[];
+  /** CurseForge files whose authors disabled third-party downloads: "name — page URL". */
+  unavailable: string[];
 }
 
-export interface ExportCandidate {
+/** One entry of the game folder in the export tree. */
+export interface ExportEntry {
+  /** Relative to the game folder, "/"-separated. */
   path: string;
+  name: string;
   is_dir: boolean;
+  has_children: boolean;
+  /** Ticked by the recommended preset (top level only). */
   suggested: boolean;
 }
+
+export type ExportFormat = "mrpack" | "curseforge" | "zip";
 
 export interface ExportReport {
   linked: number;
@@ -410,8 +419,10 @@ export interface ExportReport {
 export interface PackExport {
   id: string;
   path: string;
+  format: ExportFormat;
   name: string;
   version: string;
-  summary: string | null;
+  /** MB; CurseForge formats only. */
+  recommendedRam: number | null;
   include: string[];
 }

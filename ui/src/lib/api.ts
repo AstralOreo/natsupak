@@ -16,7 +16,7 @@ import type {
   AccountsFile,
   Config,
   Content,
-  ExportCandidate,
+  ExportEntry,
   GameDefaults,
   GameOptions,
   ExportReport,
@@ -94,7 +94,7 @@ export const api = {
     invoke<void>("content_set_pinned", { id, folder, file, pinned }),
   packImport: (path: string, name: string | null = null) => invoke<ImportReport>("pack_import", { path, name }),
   packInstall: (versionId: string, title: string) => invoke<ImportReport>("pack_install", { versionId, title }),
-  packExportCandidates: (id: string) => invoke<ExportCandidate[]>("pack_export_candidates", { id }),
+  packExportEntries: (id: string, dir: string | null = null) => invoke<ExportEntry[]>("pack_export_entries", { id, dir }),
   packExport: (e: PackExport) => invoke<ExportReport>("pack_export", { ...e }),
 
   listAccounts: () => invoke<AccountsFile>("list_accounts"),

@@ -24,11 +24,11 @@ export function openFolder(path: string) {
   api.openPath(path).catch((e) => app.error(message(e)));
 }
 
-/** Picks a `.mrpack` and creates an instance from it; progress shows in Downloads. */
+/** Picks a `.mrpack` or CurseForge `.zip` and creates an instance from it; progress shows in Downloads. */
 export async function importModpack() {
   const path = await open({
-    title: "Import a Modrinth modpack",
-    filters: [{ name: "Modrinth modpack", extensions: ["mrpack"] }],
+    title: "Import a modpack",
+    filters: [{ name: "Modpack (Modrinth or CurseForge)", extensions: ["mrpack", "zip"] }],
   });
   if (typeof path !== "string") return;
   app.info("Importing modpack… Progress is shown in Downloads.");
@@ -36,6 +36,13 @@ export async function importModpack() {
     const r = await api.packImport(path);
     await app.refreshInstances();
     app.info(`Imported ${r.name}`, { label: "Open", run: () => app.openInstance(r.instance_id) });
+    if (r.unavailable.length > 0) {
+      // CurseForge would not hand these out: the user downloads them by hand into mods/.
+      app.error(
+        `${r.unavailable.length} file(s) must be downloaded by hand into the instance's mods folder:\n` +
+          r.unavailable.join("\n"),
+      );
+    }
   } catch (e) {
     const msg = message(e);
     if (msg !== "Cancelled") app.error(`Import failed: ${msg}`);
