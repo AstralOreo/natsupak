@@ -354,6 +354,14 @@
     return () => window.removeEventListener("app:select-all", all);
   });
 
+  type Source = "modrinth" | "curseforge" | "gitea";
+  const sourceLabel: Record<Source, string> = { modrinth: "Modrinth", curseforge: "CurseForge", gitea: "Gitea" };
+
+  function sourceOf(t: InstalledContent | undefined): Source | null {
+    if (t?.project_id) return isGitea(t.project_id) ? "gitea" : "modrinth";
+    return t?.curseforge_id ? "curseforge" : null;
+  }
+
   const envLabel: Record<ModEnv, string> = {
     client: "Client only",
     server: "Server only",
@@ -444,6 +452,7 @@
           <span role="columnheader" class="c-name">Name</span>
           <span role="columnheader" class="c-action">Action</span>
           <span role="columnheader" class="c-author">Author</span>
+          <span role="columnheader" class="c-source">Source</span>
           <span role="columnheader" class="c-env">Env</span>
           <span role="columnheader" class="c-active">Active</span>
           <span role="columnheader"></span>
@@ -457,6 +466,7 @@
         {@const u = locked ? undefined : updates[m.file]}
         {@const icon = m.icon ?? t?.icon_url}
         {@const env = t?.env ?? m.env}
+        {@const source = sourceOf(t)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
           class="row"
@@ -532,8 +542,12 @@
               </button>
             {:else if t?.pinned}
               <span class="status dim" title="Pinned: excluded from updates"><Pin size={11} /> Pinned</span>
+            {:else if t?.curseforge_id}
+              <span class="status faint" title="Found on CurseForge, which Natsupak doesn't check for updates yet">
+                No update checks
+              </span>
             {:else if !t?.project_id}
-              <span class="status faint" title={trackedLoaded ? "Not found on Modrinth or Gitea: no update checks" : ""}>
+              <span class="status faint" title={trackedLoaded ? "Not found on Modrinth, Gitea or CurseForge: no update checks" : ""}>
                 {trackedLoaded ? "Not tracked" : ""}
               </span>
             {:else if checking}
@@ -545,6 +559,11 @@
           <span class="c-author dim" role="gridcell" title={m.authors.join(", ")}>
             {#if m.authors.length}
               {m.authors[0]}{#if m.authors.length > 1}<span class="faint"> +{m.authors.length - 1}</span>{/if}
+            {/if}
+          </span>
+          <span class="c-source" role="gridcell">
+            {#if source}
+              <span class="source {source}">{sourceLabel[source]}</span>
             {/if}
           </span>
           <span class="c-env dim" role="gridcell">
@@ -681,8 +700,8 @@
     /* Proportions of the reference layout: name ≈ half, then action,
        author, env and active at about 1 : 3.5 : 2.5 : 2.5. */
     grid-template-columns:
-      40px minmax(0, 9fr) minmax(104px, 1fr) minmax(0, 3.5fr) minmax(44px, 2.5fr) minmax(56px, 2.5fr)
-      40px 36px;
+      40px minmax(0, 9fr) minmax(104px, 1fr) minmax(0, 2.5fr) minmax(96px, 1.5fr) minmax(44px, 1.8fr)
+      minmax(56px, 2fr) 40px 36px;
     align-items: center;
     gap: var(--s3);
     min-height: 76px;
@@ -725,9 +744,39 @@
     font-size: 13px;
   }
 
-  .c-env {
+  .c-env,
+  .c-source {
     display: grid;
     justify-items: start;
+  }
+
+  /* Source badge: the catalog's own colour, dark text on all three. */
+  .source {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    color: #1a0f0d;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .source.modrinth {
+    background: #1bd96a;
+  }
+
+  .source.curseforge {
+    background: #f16436;
+  }
+
+  .source.gitea {
+    background: #f6c6b8;
+  }
+
+  .row.off .c-source {
+    opacity: 0.5;
   }
 
   .env {
@@ -1024,6 +1073,7 @@
     }
 
     .c-author,
+    .c-source,
     .c-env {
       display: none;
     }

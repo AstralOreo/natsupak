@@ -390,6 +390,8 @@ export interface InstalledContent {
   env: ModEnv | null;
   /** Project icon from Modrinth/Gitea/CurseForge, for jars without one. */
   icon_url: string | null;
+  /** CurseForge project id, when only CurseForge knows the file. */
+  curseforge_id: number | null;
 }
 
 export interface ContentUpdate {

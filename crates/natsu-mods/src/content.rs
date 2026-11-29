@@ -109,6 +109,9 @@ pub struct LockEntry {
     /// Asked CurseForge (by fingerprint) for an icon already.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cf_checked: bool,
+    /// The CurseForge project of a file Modrinth doesn't know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curseforge_id: Option<u64>,
     /// Asked the catalog for the project's sides already.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub env_checked: bool,
@@ -173,6 +176,8 @@ pub struct Installed {
     pub locked: bool,
     pub env: Option<String>,
     pub icon_url: Option<String>,
+    /// Set when only CurseForge knows the file.
+    pub curseforge_id: Option<u64>,
 }
 
 /// Hashes what changed on disk and refreshes the lock (no network).
@@ -222,6 +227,7 @@ fn scan_local(target: &Target, lock: &mut Lock) -> Vec<Installed> {
                 locked: l.locked,
                 env: l.env.clone(),
                 icon_url: l.icon_url.clone(),
+                curseforge_id: l.curseforge_id,
                 file,
             });
         }
@@ -271,15 +277,16 @@ pub async fn scan(mr: &Catalog, target: &Target) -> Result<Vec<Installed>> {
     Ok(items)
 }
 
-/// Icons for files Modrinth does not know, from CurseForge by fingerprint.
+/// CurseForge project and icon for files Modrinth does not know, by fingerprint.
 /// Each file is asked about once; offline nothing is recorded.
 pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, items: &mut [Installed]) -> Result<()> {
     let mut lock = Lock::load(&target.instance_dir);
     let todo: Vec<(String, PathBuf)> = items
         .iter()
-        .filter(|i| i.project_id.is_none() && i.icon_url.is_none())
+        .filter(|i| i.project_id.is_none() && i.curseforge_id.is_none())
         .map(|i| (format!("{}/{}", i.folder, base_name(&i.file)), target.game_dir.join(i.folder).join(&i.file)))
-        .filter(|(k, _)| lock.files.get(k).is_some_and(|l| !l.cf_checked))
+        // Matches from before the id was kept have an icon but no id: ask again.
+        .filter(|(k, _)| lock.files.get(k).is_some_and(|l| !l.cf_checked || l.icon_url.is_some()))
         .collect();
     if todo.is_empty() {
         return Ok(());
@@ -310,9 +317,11 @@ pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, item
     for (key, print) in prints {
         let Some(l) = lock.files.get_mut(&key) else { continue };
         l.cf_checked = true;
-        l.icon_url = found.get(&print).and_then(|(m, _)| logos.get(m)).cloned();
+        l.curseforge_id = found.get(&print).map(|(m, _)| *m);
+        l.icon_url = l.curseforge_id.and_then(|m| logos.get(&m)).cloned();
         if let Some(i) = items.iter_mut().find(|i| format!("{}/{}", i.folder, base_name(&i.file)) == key) {
             i.icon_url = l.icon_url.clone();
+            i.curseforge_id = l.curseforge_id;
         }
     }
     lock.save(&target.instance_dir)
@@ -655,6 +664,7 @@ pub async fn install(
                 icon_url,
                 locked: false,
                 cf_checked: false,
+                curseforge_id: None,
             },
         );
         report.installed.push(InstalledItem {
