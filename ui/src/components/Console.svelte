@@ -34,9 +34,15 @@
     }
   });
 
+  /** Lines received since following paused (shown on the button). */
+  let pausedAt = $state(0);
+  let unseen = $derived(follow ? 0 : Math.max(0, entries.length - pausedAt));
+
   function onscroll() {
     if (!scroller) return;
-    follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24;
+    const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24;
+    if (follow && !atBottom) pausedAt = entries.length;
+    follow = atBottom;
   }
 
   function jump() {
@@ -113,7 +119,10 @@
   </div>
 
   {#if !follow}
-    <button class="btn jump" onclick={jump}><ArrowDownToLine size={14} /> Jump to latest</button>
+    <button class="jump" onclick={jump}>
+      <ArrowDownToLine size={15} /> See recent logs
+      {#if unseen > 0}<span class="new num">· {unseen > 999 ? "999+" : unseen} new</span>{/if}
+    </button>
   {/if}
 </div>
 
@@ -226,10 +235,43 @@
     color: var(--text-dim);
   }
 
+  /* Floating at the bottom centre while scrolled away from the newest lines. */
   .jump {
     position: absolute;
-    right: var(--s4);
+    left: 50%;
     bottom: var(--s4);
-    box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    height: 34px;
+    padding: 0 var(--s4);
+    border: 0;
+    border-radius: 17px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font: inherit;
+    font-family: var(--font-brand);
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+    cursor: pointer;
+    animation: rise 0.15s ease-out;
+  }
+
+  .jump:hover {
+    filter: brightness(1.06);
+  }
+
+  .new {
+    font-weight: 500;
+    opacity: 0.8;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 6px);
+    }
   }
 </style>
