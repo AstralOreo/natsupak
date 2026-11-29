@@ -26,12 +26,27 @@
     error: entries.filter((e) => rank[e.level] >= 4).length,
   });
 
-  // Stick to the bottom while following; scrolling up pauses following.
+  // Follow the output while the view is at the bottom; scrolling up pauses.
+  // Scrolls we make ourselves are ignored: their scroll event can arrive after
+  // the next batch already grew the list, which used to stop following.
+  const NEAR = 24;
+  let autoTop = -1;
+  const atBottom = (el: HTMLDivElement) => el.scrollHeight - el.scrollTop - el.clientHeight < NEAR;
+
+  function stick() {
+    if (!scroller) return;
+    scroller.scrollTop = scroller.scrollHeight;
+    autoTop = scroller.scrollTop;
+  }
+
+  // Before new lines render: if the reader sits at the bottom, follow.
+  $effect.pre(() => {
+    void shown.length;
+    if (scroller && !follow && atBottom(scroller)) follow = true;
+  });
   $effect(() => {
     void shown.length;
-    if (follow && scroller) {
-      queueMicrotask(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
-    }
+    if (follow) stick();
   });
 
   /** Lines received since following paused (shown on the button). */
@@ -40,14 +55,16 @@
 
   function onscroll() {
     if (!scroller) return;
-    const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24;
-    if (follow && !atBottom) pausedAt = entries.length;
-    follow = atBottom;
+    if (Math.abs(scroller.scrollTop - autoTop) < 2) return;
+    autoTop = -1;
+    const bottom = atBottom(scroller);
+    if (follow && !bottom) pausedAt = entries.length;
+    follow = bottom;
   }
 
   function jump() {
     follow = true;
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    stick();
   }
 
   async function copy() {
