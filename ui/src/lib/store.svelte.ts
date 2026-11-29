@@ -99,6 +99,8 @@ class AppStore {
   }
 
   async reload() {
+    // Before listing, so games still running from an earlier session show as running.
+    await api.adoptGames().catch(() => []);
     const [instances, accounts] = await Promise.all([api.listInstances(), api.listAccounts()]);
     this.instances = instances;
     this.accounts = accounts;

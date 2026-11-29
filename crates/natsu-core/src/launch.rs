@@ -90,6 +90,10 @@ impl GameCommand {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // Its own process group: Ctrl+C in the terminal running Natsupak (or
+        // Natsupak exiting) leaves the game running; it is adopted on restart.
+        #[cfg(unix)]
+        cmd.process_group(0);
         let mut child = cmd.spawn().at(&self.program)?;
 
         let (tx, logs) = mpsc::unbounded_channel();

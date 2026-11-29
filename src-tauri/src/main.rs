@@ -109,6 +109,7 @@ fn main() {
             modpacks::pack_export_entries,
             modpacks::pack_export,
             launch::launch_instance,
+            launch::adopt_games,
             launch::stop_instance,
             launch::cancel_task,
             accounts::list_accounts,

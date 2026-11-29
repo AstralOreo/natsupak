@@ -56,6 +56,8 @@ export const api = {
   openUrl: (url: string) => invoke<void>("open_url", { url }),
 
   listInstances: () => invoke<Instance[]>("list_instances"),
+  /** Re-attaches to games an earlier Natsupak started; returns their ids. */
+  adoptGames: () => invoke<string[]>("adopt_games"),
   getInstance: (id: string) => invoke<Instance>("get_instance", { id }),
   createInstance: (n: { name: string; version: string; group: string | null; loader: Loader | null; icon: string | null }) =>
     invoke<Instance>("create_instance", n),
