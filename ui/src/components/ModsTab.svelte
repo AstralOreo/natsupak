@@ -473,7 +473,7 @@
           <span role="gridcell" class="c-check">
             {#if locked}
               <button class="lock" title="Locked: click to unlock" aria-label="Unlock {m.name}" onclick={() => setLocked([m], false)}>
-                <Lock size={16} />
+                <Lock size={18} />
               </button>
             {:else}
               <input
@@ -548,9 +548,9 @@
           <span class="c-env dim" role="gridcell">
             {#if env}
               <span class="env" title={envLabel[env]} aria-label={envLabel[env]}>
-                {#if env === "client"}<Monitor size={16} />{:else if env === "server"}<Server size={16} />{:else}<Monitor
-                    size={14}
-                  /><Server size={14} />{/if}
+                {#if env === "client"}<Monitor size={18} />{:else if env === "server"}<Server size={18} />{:else}<Monitor
+                    size={16}
+                  /><Server size={16} />{/if}
               </span>
             {/if}
           </span>
@@ -577,7 +577,7 @@
               aria-label="Remove {m.name}"
               onclick={() => remove([m])}
             >
-              <Trash2 size={16} />
+              <Trash2 size={18} />
             </button>
           </span>
           <span role="gridcell">
@@ -676,13 +676,16 @@
 
   .row {
     display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) 120px minmax(0, 170px) 52px 56px 36px 36px;
+    /* Proportions of the reference layout: name ≈ half, then action,
+       author, env and active at about 1 : 3.5 : 2.5 : 2.5. */
+    grid-template-columns:
+      40px minmax(0, 9fr) minmax(104px, 1fr) minmax(0, 3.5fr) minmax(44px, 2.5fr) minmax(56px, 2.5fr)
+      40px 36px;
     align-items: center;
-    gap: var(--s2);
-    min-height: 60px;
+    gap: var(--s3);
+    min-height: 76px;
     cursor: default;
-    padding: var(--s1) var(--s3) var(--s1) var(--s2);
-    border-top: 1px solid var(--border);
+    padding: var(--s2) var(--s3) var(--s2) var(--s2);
   }
 
   .row > span:first-child {
@@ -717,7 +720,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .c-env {
@@ -736,7 +739,7 @@
     justify-items: start;
     gap: 2px;
     min-width: 0;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .status {
@@ -780,11 +783,16 @@
   }
 
   .row.head {
-    min-height: 40px;
-    border-top: 0;
-    color: var(--text-faint);
-    font-size: 12px;
+    min-height: 36px;
+    padding-block: 0;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
     font-weight: 600;
+  }
+
+  .row.head:has(.bulk) {
+    background: var(--accent-soft);
   }
 
   .bulk {
@@ -796,13 +804,13 @@
   }
 
   .bulk .btn {
-    height: 26px;
+    height: 28px;
   }
 
   .mod {
     display: flex;
     align-items: center;
-    gap: var(--s3);
+    gap: var(--s4);
     min-width: 0;
   }
 
@@ -823,6 +831,7 @@
 
   .names {
     display: grid;
+    gap: 4px;
     min-width: 0;
   }
 
@@ -834,7 +843,7 @@
 
   .name {
     font-weight: 600;
-    font-size: 13.5px;
+    font-size: 13px;
   }
 
   .pic-btn,
@@ -860,7 +869,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 600;
-    font-size: 13.5px;
+    font-size: 13px;
     text-align: left;
   }
 
@@ -872,7 +881,29 @@
 
 
   .file {
-    font-size: 11px;
+    font-size: 13px;
+  }
+
+  .c-check input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+  }
+
+  .c-active .switch {
+    width: 40px;
+    height: 24px;
+    border-radius: 12px;
+  }
+
+  .c-active .switch::after {
+    width: 18px;
+    height: 18px;
+    top: 3px;
+    left: 3px;
+  }
+
+  .c-active .switch:checked::after {
+    transform: translateX(16px);
   }
 
 
@@ -954,7 +985,7 @@
 
   @media (max-width: 760px) {
     .row {
-      grid-template-columns: 36px minmax(0, 1fr) 100px 56px 36px 36px;
+      grid-template-columns: 40px minmax(0, 1fr) 104px 56px 40px 36px;
     }
 
     .c-author,
