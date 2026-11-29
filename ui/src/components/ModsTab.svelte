@@ -480,8 +480,10 @@
                 type="checkbox"
                 checked={sel.has(m.file)}
                 onclick={(e) => {
-                  e.preventDefault();
+                  // No preventDefault: the browser would undo the tick after
+                  // Svelte set it. Mirror the selection instead.
                   sel.check(e, m.file, order);
+                  e.currentTarget.checked = sel.has(m.file);
                 }}
                 aria-label="Select {m.name}"
               />
@@ -884,9 +886,42 @@
     font-size: 13px;
   }
 
-  .c-check input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
+  /* Drawn here: WebKitGTK's native box grows but its tick does not. */
+  .row input[type="checkbox"]:not(.switch) {
+    appearance: none;
+    position: relative;
+    display: block;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border: 0;
+    border-radius: 3px;
+    background: var(--surface-3);
+    cursor: pointer;
+  }
+
+  .row input[type="checkbox"]:not(.switch):hover {
+    background: color-mix(in srgb, var(--text) 18%, var(--surface-3));
+  }
+
+  .row input[type="checkbox"]:not(.switch):checked,
+  .row input[type="checkbox"]:not(.switch):indeterminate {
+    background: var(--accent);
+  }
+
+  .row input[type="checkbox"]:not(.switch):checked::after,
+  .row input[type="checkbox"]:not(.switch):indeterminate::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--accent-ink);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.7 2.7L12 5.3' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 100% no-repeat;
+  }
+
+  .row input[type="checkbox"]:not(.switch):indeterminate::after {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='black' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E")
+      center / 100% no-repeat;
   }
 
   .c-active .switch {
