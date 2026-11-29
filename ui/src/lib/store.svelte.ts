@@ -59,6 +59,11 @@ export interface Toast {
 }
 
 const MAX_LOG_ENTRIES = 5000;
+const MAX_HISTORY = 50;
+
+function sameRoute(a: Route, b: Route): boolean {
+  return a.view === b.view && a.id === b.id && a.tab === b.tab && a.from === b.from;
+}
 
 class AppStore {
   ready = $state(false);
@@ -134,12 +139,47 @@ class AppStore {
     this.instanceMenu = { x: e.clientX, y: e.clientY, inst };
   }
 
+  /** Pages behind and ahead of the current one (the top bar's arrows). */
+  history = $state<{ back: Route[]; forward: Route[] }>({ back: [], forward: [] });
+
   go(route: Route) {
+    if (sameRoute(route, this.route)) return;
+    this.history = { back: [...this.history.back, this.route].slice(-MAX_HISTORY), forward: [] };
     this.route = route;
   }
 
   openInstance(id: string, tab: InstanceTab = "mods") {
-    this.route = { view: "instance", id, tab };
+    this.go({ view: "instance", id, tab });
+  }
+
+  /** A page can be returned to unless its instance was deleted meanwhile. */
+  #reachable(r: Route): boolean {
+    return r.view !== "instance" || this.instances.some((i) => i.id === r.id);
+  }
+
+  canGoBack = $derived(this.history.back.some((r) => this.#reachable(r)));
+  canGoForward = $derived(this.history.forward.some((r) => this.#reachable(r)));
+
+  goBack() {
+    const back = [...this.history.back];
+    while (back.length) {
+      const r = back.pop()!;
+      if (!this.#reachable(r) || sameRoute(r, this.route)) continue;
+      this.history = { back, forward: [this.route, ...this.history.forward] };
+      this.route = r;
+      return;
+    }
+  }
+
+  goForward() {
+    const forward = [...this.history.forward];
+    while (forward.length) {
+      const r = forward.shift()!;
+      if (!this.#reachable(r) || sameRoute(r, this.route)) continue;
+      this.history = { back: [...this.history.back, this.route], forward };
+      this.route = r;
+      return;
+    }
   }
 
   async play(id: string) {

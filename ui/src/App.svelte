@@ -4,6 +4,7 @@
   import ManualDownloads from "./components/ManualDownloads.svelte";
   import InstanceContextMenu from "./components/InstanceContextMenu.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import TopBar from "./components/TopBar.svelte";
   import { api } from "./lib/api";
   import { currentPresence } from "./lib/presence.svelte";
   import { app } from "./lib/store.svelte";
@@ -34,6 +35,8 @@
   <div class="shell">
     <Rail />
     <main>
+      <TopBar />
+      <div class="view">
       {#if app.route.view === "home"}
         <Home />
       {:else if app.route.view === "instances"}
@@ -51,6 +54,7 @@
       {:else if app.route.view === "settings"}
         <Settings />
       {/if}
+      </div>
     </main>
   </div>
 {/if}
@@ -67,6 +71,14 @@
   }
 
   main {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .view {
     min-width: 0;
     min-height: 0;
     overflow: hidden;

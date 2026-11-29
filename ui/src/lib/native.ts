@@ -80,6 +80,9 @@ export function installNativeFeel() {
       if (browserShortcut(e)) {
         e.preventDefault();
         e.stopPropagation();
+        // Alt+arrows move through the launcher's own page history.
+        if (e.altKey && e.key === "ArrowLeft") window.dispatchEvent(new Event("app:back"));
+        if (e.altKey && e.key === "ArrowRight") window.dispatchEvent(new Event("app:forward"));
         // Lists (mods, instances) select all their items instead.
         if (e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey)) window.dispatchEvent(new Event("app:select-all"));
       }
