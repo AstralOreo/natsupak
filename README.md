@@ -1,7 +1,7 @@
 # Natsupak
 
 
-Private-use Minecraft launcher for Linux. Design: [docs/SPEC.md](docs/SPEC.md).
+Private-use Minecraft launcher for Linux. Design: [docs/SPEC.md](docs/SPEC.md). Publishing mods on Gitea: [docs/GITEA.md](docs/GITEA.md).
 
 ## Development
 
