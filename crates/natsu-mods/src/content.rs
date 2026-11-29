@@ -2,7 +2,8 @@
 //!
 //! `<instance>/content.json` remembers, per file, its SHA-1 (re-hashed only
 //! when size or mtime change), the Modrinth project/version it belongs to
-//! (from installs or a hash lookup) and whether updates are pinned. Files are
+//! (from installs or a hash lookup), whether updates are pinned and whether
+//! the file is locked (no updates, no enabling/disabling, no removal). Files are
 //! stored once in `<data>/cache/content/<sha1>` and hard-linked into
 //! instances.
 
@@ -96,6 +97,21 @@ pub struct LockEntry {
     pub identified: bool,
     #[serde(default)]
     pub pinned: bool,
+    /// Frozen: never updated, enabled/disabled or removed until unlocked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
+    /// Where the project runs: "client", "server" or "both" (from Modrinth/Gitea).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    /// The project's icon, for jars that carry none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
+    /// Asked CurseForge (by fingerprint) for an icon already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cf_checked: bool,
+    /// Asked the catalog for the project's sides already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub env_checked: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -154,6 +170,9 @@ pub struct Installed {
     pub version_id: Option<String>,
     pub version_number: Option<String>,
     pub pinned: bool,
+    pub locked: bool,
+    pub env: Option<String>,
+    pub icon_url: Option<String>,
 }
 
 /// Hashes what changed on disk and refreshes the lock (no network).
@@ -178,10 +197,11 @@ fn scan_local(target: &Target, lock: &mut Lock) -> Vec<Installed> {
                 let Ok(sha1) = sha1_file(&e.path()) else { continue };
                 let entry = lock.files.entry(key.clone()).or_default();
                 if entry.sha1 != sha1 {
-                    let pinned = entry.pinned;
+                    let (pinned, locked) = (entry.pinned, entry.locked);
                     *entry = LockEntry {
                         sha1,
                         pinned,
+                        locked,
                         ..Default::default()
                     };
                 }
@@ -199,6 +219,9 @@ fn scan_local(target: &Target, lock: &mut Lock) -> Vec<Installed> {
                 version_id: l.version_id.clone(),
                 version_number: l.version_number.clone(),
                 pinned: l.pinned,
+                locked: l.locked,
+                env: l.env.clone(),
+                icon_url: l.icon_url.clone(),
                 file,
             });
         }
@@ -243,8 +266,102 @@ pub async fn scan(mr: &Catalog, target: &Target) -> Result<Vec<Installed>> {
             }
         }
     }
+    fill_env(mr, &mut lock, &mut items).await;
     lock.save(&target.instance_dir)?;
     Ok(items)
+}
+
+/// Icons for files Modrinth does not know, from CurseForge by fingerprint.
+/// Each file is asked about once; offline nothing is recorded.
+pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, items: &mut [Installed]) -> Result<()> {
+    let mut lock = Lock::load(&target.instance_dir);
+    let todo: Vec<(String, PathBuf)> = items
+        .iter()
+        .filter(|i| i.project_id.is_none() && i.icon_url.is_none())
+        .map(|i| (format!("{}/{}", i.folder, base_name(&i.file)), target.game_dir.join(i.folder).join(&i.file)))
+        .filter(|(k, _)| lock.files.get(k).is_some_and(|l| !l.cf_checked))
+        .collect();
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let prints: Vec<(String, u32)> = tokio::task::spawn_blocking(move || {
+        todo.into_iter()
+            .filter_map(|(k, p)| Some((k, crate::curseforge::fingerprint(&std::fs::read(p).ok()?))))
+            .collect()
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?;
+    let found = cf.match_fingerprints(&prints.iter().map(|(_, f)| *f).collect::<Vec<_>>()).await?;
+    let mut ids: Vec<u64> = found.values().map(|(m, _)| *m).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let logos: HashMap<u64, String> = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        cf.mods(&ids)
+            .await?
+            .into_iter()
+            .filter_map(|m| {
+                let l = m.logo?;
+                Some((m.id, l.thumbnail_url.or(l.url).filter(|u| u.starts_with("https://"))?))
+            })
+            .collect()
+    };
+    for (key, print) in prints {
+        let Some(l) = lock.files.get_mut(&key) else { continue };
+        l.cf_checked = true;
+        l.icon_url = found.get(&print).and_then(|(m, _)| logos.get(m)).cloned();
+        if let Some(i) = items.iter_mut().find(|i| format!("{}/{}", i.folder, base_name(&i.file)) == key) {
+            i.icon_url = l.icon_url.clone();
+        }
+    }
+    lock.save(&target.instance_dir)
+}
+
+/// "client", "server" or "both" from Modrinth's side fields.
+pub fn env_of(client: Option<&str>, server: Option<&str>) -> Option<String> {
+    let runs = |s: Option<&str>| s.map(|s| s != "unsupported");
+    Some(
+        match (runs(client)?, runs(server)?) {
+            (true, false) => "client",
+            (false, true) => "server",
+            _ => "both",
+        }
+        .to_owned(),
+    )
+}
+
+/// Looks up the client/server sides of identified projects once per file.
+async fn fill_env(cat: &Catalog, lock: &mut Lock, items: &mut [Installed]) {
+    let mut ids: Vec<String> = lock
+        .files
+        .values()
+        .filter(|l| !l.env_checked)
+        .filter_map(|l| l.project_id.clone())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() {
+        return;
+    }
+    let Ok(projects) = cat.projects(&ids).await else { return };
+    let info: HashMap<String, (Option<String>, Option<String>)> = projects
+        .into_iter()
+        .map(|p| (p.id, (env_of(p.client_side.as_deref(), p.server_side.as_deref()), p.icon_url)))
+        .collect();
+    for l in lock.files.values_mut().filter(|l| !l.env_checked) {
+        if let Some((env, icon)) = l.project_id.as_ref().and_then(|id| info.get(id)) {
+            l.env = env.clone();
+            l.icon_url = icon.clone();
+            l.env_checked = true;
+        }
+    }
+    for i in items {
+        if let Some((env, icon)) = i.project_id.as_ref().and_then(|id| info.get(id)) {
+            i.env = env.clone();
+            i.icon_url = icon.clone();
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -421,6 +538,12 @@ pub async fn install(
         };
         // Already installed with this exact file (or version): nothing to do.
         if let Some(i) = by_project.get(project.as_str())
+            && i.locked
+        {
+            report.notes.push(format!("{} is locked; unlock it to change its version", i.file));
+            continue;
+        }
+        if let Some(i) = by_project.get(project.as_str())
             && (i.version_id.as_deref() == Some(version.id.as_str())
                 || version.primary_file().is_some_and(|f| f.hashes.sha1 == i.sha1))
         {
@@ -514,6 +637,8 @@ pub async fn install(
         }
         let meta = std::fs::metadata(&dest).map_err(|e| io(&dest, e))?;
         let pinned = old.is_some_and(|o| o.pinned);
+        let env = old.and_then(|o| o.env.clone());
+        let icon_url = old.and_then(|o| o.icon_url.clone());
         lock.files.insert(
             format!("{folder}/{}", file.filename),
             LockEntry {
@@ -525,6 +650,11 @@ pub async fn install(
                 version_number: Some(version.version_number.clone()),
                 identified: true,
                 pinned,
+                env_checked: env.is_some(),
+                env,
+                icon_url,
+                locked: false,
+                cf_checked: false,
             },
         );
         report.installed.push(InstalledItem {
@@ -604,7 +734,7 @@ pub async fn check_updates(cat: &Catalog, target: &Target) -> Result<Vec<Update>
     for (_, kind) in FOLDERS {
         let (gitea, files): (Vec<&Installed>, Vec<&Installed>) = installed
             .iter()
-            .filter(|i| i.kind == kind && i.project_id.is_some() && !i.pinned)
+            .filter(|i| i.kind == kind && i.project_id.is_some() && !i.pinned && !i.locked)
             .partition(|i| i.project_id.as_deref().is_some_and(is_gitea_id));
         if kind == ProjectType::Mod && target.loader.is_none() {
             continue;
@@ -711,6 +841,9 @@ fn folder_ok(folder: &str) -> Result<()> {
 pub fn remove(target: &Target, folder: &str, file: &str) -> Result<()> {
     folder_ok(folder)?;
     check_file_name(file)?;
+    if is_locked(target, folder, file) {
+        return Err(Error::Invalid(format!("{file} is locked. Unlock it first.")));
+    }
     let path = target.game_dir.join(folder).join(file);
     std::fs::remove_file(&path).map_err(|e| io(&path, e))?;
     let mut lock = Lock::load(&target.instance_dir);
@@ -720,28 +853,42 @@ pub fn remove(target: &Target, folder: &str, file: &str) -> Result<()> {
 
 /// Excludes a file from update checks (or includes it again).
 pub fn set_pinned(target: &Target, folder: &str, file: &str, pinned: bool) -> Result<()> {
+    edit_entry(target, folder, file, |e| e.pinned = pinned)
+}
+
+/// Locks a file (no updates, enabling/disabling or removal) or unlocks it.
+pub fn set_locked(target: &Target, folder: &str, file: &str, locked: bool) -> Result<()> {
+    edit_entry(target, folder, file, |e| e.locked = locked)
+}
+
+/// Whether the file (enabled or disabled) is locked.
+pub fn is_locked(target: &Target, folder: &str, file: &str) -> bool {
+    Lock::load(&target.instance_dir)
+        .files
+        .get(&format!("{folder}/{}", base_name(file)))
+        .is_some_and(|e| e.locked)
+}
+
+fn edit_entry(target: &Target, folder: &str, file: &str, f: impl FnOnce(&mut LockEntry)) -> Result<()> {
     folder_ok(folder)?;
     check_file_name(file)?;
     let mut lock = Lock::load(&target.instance_dir);
     let key = format!("{folder}/{}", base_name(file));
-    match lock.files.get_mut(&key) {
-        Some(e) => e.pinned = pinned,
-        None => {
-            // Not scanned yet: hash it now so the pin has something to hold.
-            let path = target.game_dir.join(folder).join(file);
-            let meta = std::fs::metadata(&path).map_err(|e| io(&path, e))?;
-            lock.files.insert(
-                key,
-                LockEntry {
-                    sha1: sha1_file(&path)?,
-                    size: meta.len(),
-                    mtime: mtime_ms(&meta),
-                    pinned,
-                    ..Default::default()
-                },
-            );
-        }
+    if !lock.files.contains_key(&key) {
+        // Not scanned yet: hash it now so the flag has something to hold.
+        let path = target.game_dir.join(folder).join(file);
+        let meta = std::fs::metadata(&path).map_err(|e| io(&path, e))?;
+        lock.files.insert(
+            key.clone(),
+            LockEntry {
+                sha1: sha1_file(&path)?,
+                size: meta.len(),
+                mtime: mtime_ms(&meta),
+                ..Default::default()
+            },
+        );
     }
+    f(lock.files.get_mut(&key).expect("inserted above"));
     lock.save(&target.instance_dir)
 }
 
@@ -832,12 +979,22 @@ mod tests {
         let mut lock = Lock::default();
         let items = scan_local(&t, &mut lock);
         assert_eq!(items.len(), 1);
+        assert_eq!(env_of(Some("required"), Some("unsupported")).as_deref(), Some("client"));
+        assert_eq!(env_of(Some("unsupported"), Some("required")).as_deref(), Some("server"));
+        assert_eq!(env_of(Some("optional"), Some("required")).as_deref(), Some("both"));
+        assert_eq!(env_of(None, Some("required")), None);
         assert_eq!(items[0].sha1, "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d");
         lock.files.get_mut("mods/a.jar").unwrap().pinned = true;
         std::fs::rename(t.game_dir.join("mods/a.jar"), t.game_dir.join("mods/a.jar.disabled")).unwrap();
         let items = scan_local(&t, &mut lock);
         assert!(!items[0].enabled);
         assert!(items[0].pinned, "pin survives disabling");
+
+        set_locked(&t, "mods", "a.jar.disabled", true).unwrap();
+        assert!(is_locked(&t, "mods", "a.jar"));
+        assert!(remove(&t, "mods", "a.jar.disabled").is_err(), "locked files are not removed");
+        set_locked(&t, "mods", "a.jar", false).unwrap();
+        remove(&t, "mods", "a.jar.disabled").unwrap();
         std::fs::remove_dir_all(dir).ok();
     }
 }

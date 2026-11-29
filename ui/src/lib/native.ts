@@ -80,6 +80,8 @@ export function installNativeFeel() {
       if (browserShortcut(e)) {
         e.preventDefault();
         e.stopPropagation();
+        // Lists (mods, instances) select all their items instead.
+        if (e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey)) window.dispatchEvent(new Event("app:select-all"));
       }
     },
     { capture: true },

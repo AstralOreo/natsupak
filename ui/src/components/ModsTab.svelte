@@ -10,7 +10,22 @@
 
 <script lang="ts">
   import Select from "./Select.svelte";
-  import { ArrowUp, Ellipsis, FolderOpen, LoaderCircle, Package, Pin, Plus, RefreshCw, Search } from "@lucide/svelte";
+  import {
+    ArrowUp,
+    Ellipsis,
+    FolderOpen,
+    LoaderCircle,
+    Lock,
+    LockOpen,
+    Monitor,
+    Package,
+    Pin,
+    Plus,
+    RefreshCw,
+    Search,
+    Server,
+    Trash2,
+  } from "@lucide/svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
   import { browse } from "../lib/browse.svelte";
@@ -18,30 +33,33 @@
   import Modal from "./Modal.svelte";
   import { openFolder } from "../lib/actions";
   import { api, message } from "../lib/api";
-  import { bytes, loaderLabel, loaderNames } from "../lib/format";
+  import { loaderLabel } from "../lib/format";
+  import { Selection, onControl } from "../lib/selection.svelte";
   import { app } from "../lib/store.svelte";
-  import type { InstalledContent, Instance, ModEntry } from "../lib/types";
+  import type { InstalledContent, Instance, ModEntry, ModEnv } from "../lib/types";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import GiteaUploadDialog from "./GiteaUploadDialog.svelte";
   import { isGitea } from "../lib/types";
 
   let { inst }: { inst: Instance } = $props();
 
-  type Filter = "all" | "enabled" | "disabled";
+  type Filter = "all" | "enabled" | "disabled" | "updates" | "locked";
 
   let list = $state<ModsList | null>(untrack(() => listCache.get(inst.id) ?? null));
   let error = $state<string | null>(null);
   let query = $state("");
   let filter = $state<Filter>("all");
-  let selected = $state<Set<string>>(new Set());
+  const sel = new Selection();
   let pending = $state<Set<string>>(new Set());
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  /** Modrinth identity and pin per file name. */
+  /** Catalog identity, pin and lock per file name. */
   let tracked = $state<Record<string, InstalledContent>>({});
+  let trackedLoaded = $state(false);
   // The tab is re-created per instance ({#key inst.id}), so reading it once is right.
   let updates = $state<Record<string, ContentUpdate>>(
     untrack(() => Object.fromEntries((updateCache.get(inst.id) ?? []).map((u) => [u.file, u]))),
   );
+  let checked = $state(untrack(() => updateCache.has(inst.id)));
   let checking = $state(false);
   let updating = $state<Record<string, boolean>>({});
   let changelog = $state<ContentUpdate | null>(null);
@@ -53,10 +71,13 @@
     try {
       const all = await api.contentList(inst.id);
       tracked = Object.fromEntries(all.filter((c) => c.folder === "mods").map((c) => [c.file, c]));
+      trackedLoaded = true;
     } catch {
       /* offline: identities stay unknown */
     }
   }
+
+  const isLocked = (m: ModEntry) => !!tracked[m.file]?.locked;
 
   async function checkUpdates(quiet = false) {
     checking = true;
@@ -64,6 +85,7 @@
       const found = (await api.contentUpdates(inst.id)).filter((u) => u.folder === "mods");
       updateCache.set(inst.id, found);
       updates = Object.fromEntries(found.map((u) => [u.file, u]));
+      checked = true;
       if (!quiet) app.info(found.length ? `${found.length} update${found.length === 1 ? "" : "s"} available` : "All mods are up to date");
     } catch (e) {
       if (!quiet) app.error(message(e));
@@ -75,8 +97,23 @@
     if (inst.config.loader && !updateCache.has(inst.id)) checkUpdates(true);
   });
 
+  function forget(files: Iterable<string>) {
+    const gone = new Set(files);
+    const left = (updateCache.get(inst.id) ?? []).filter((u) => !gone.has(u.file));
+    updateCache.set(inst.id, left);
+    updates = Object.fromEntries(left.map((u) => [u.file, u]));
+  }
+
   async function update(list_: ContentUpdate[]) {
+    list_ = list_.filter((u) => !tracked[u.file]?.locked);
     if (list_.length === 0) return;
+    if (inst.state !== "idle") {
+      const ok = await ask(
+        "Updating mods while the game is running can crash it, and the old files may stay in use until it closes.",
+        { title: "The game is running", kind: "warning", okLabel: "Update anyway", cancelLabel: "Cancel" },
+      );
+      if (!ok) return;
+    }
     const marks = Object.fromEntries(list_.map((u) => [u.file, true]));
     updating = { ...updating, ...marks };
     try {
@@ -92,9 +129,7 @@
           ? `Updated ${done[0].title} to ${done[0].version_number}`
           : `Updated ${done.length} mods${report.installed.length > done.length ? " and added new dependencies" : ""}`,
       );
-      const left = (updateCache.get(inst.id) ?? []).filter((u) => !marks[u.file]);
-      updateCache.set(inst.id, left);
-      updates = Object.fromEntries(left.map((u) => [u.file, u]));
+      forget(Object.keys(marks));
       await load();
     } catch (e) {
       if (message(e) !== "Cancelled") app.error(message(e));
@@ -106,15 +141,26 @@
   async function setPinned(m: ModEntry, pinned: boolean) {
     try {
       await api.contentSetPinned(inst.id, "mods", m.file, pinned);
-      if (pinned && updates[m.file]) {
-        const left = (updateCache.get(inst.id) ?? []).filter((u) => u.file !== m.file);
-        updateCache.set(inst.id, left);
-        updates = Object.fromEntries(left.map((u) => [u.file, u]));
-      }
+      if (pinned) forget([m.file]);
       await loadTracked();
     } catch (e) {
       app.error(message(e));
     }
+  }
+
+  async function setLocked(targets: ModEntry[], locked: boolean) {
+    const todo = targets.filter((m) => isLocked(m) !== locked);
+    for (const m of todo) {
+      try {
+        await api.contentSetLocked(inst.id, "mods", m.file, locked);
+      } catch (e) {
+        app.error(`${m.name}: ${message(e)}`);
+      }
+    }
+    if (locked) forget(todo.map((m) => m.file));
+    await loadTracked();
+    // Unlocked mods may have updates the last check skipped.
+    if (!locked && todo.length && checked) checkUpdates(true);
   }
 
   /** The mod's Modrinth page, when the file is known there. */
@@ -125,23 +171,34 @@
     app.go({ view: "project", id, from: inst.id });
   }
 
-  async function remove(m: ModEntry) {
-    const ok = await ask(`Delete ${m.file} from ${inst.config.name}? Mods that depend on it may stop working.`, {
-      title: `Remove ${m.name}?`,
-      kind: "warning",
-      okLabel: "Remove",
-      cancelLabel: "Keep",
-    });
+  async function remove(targets: ModEntry[]) {
+    const todo = targets.filter((m) => !isLocked(m));
+    if (todo.length === 0) return;
+    const one = todo.length === 1;
+    const running = inst.state !== "idle" ? " The game is running: removing mods now may crash it." : "";
+    const ok = await ask(
+      one
+        ? `Delete ${todo[0].file} from ${inst.config.name}? Mods that depend on it may stop working.${running}`
+        : `Delete ${todo.length} mods from ${inst.config.name}? Mods that depend on them may stop working.${running}`,
+      {
+        title: one ? `Remove ${todo[0].name}?` : `Remove ${todo.length} mods?`,
+        kind: "warning",
+        okLabel: "Remove",
+        cancelLabel: "Keep",
+      },
+    );
     if (!ok) return;
-    try {
-      await api.contentRemove(inst.id, "mods", m.file);
-      await load();
-    } catch (e) {
-      app.error(message(e));
+    for (const m of todo) {
+      try {
+        await api.contentRemove(inst.id, "mods", m.file);
+      } catch (e) {
+        app.error(`${m.name}: ${message(e)}`);
+      }
     }
+    await load();
   }
 
-  let updateList = $derived(Object.values(updates));
+  let updateList = $derived(Object.values(updates).filter((u) => !tracked[u.file]?.locked));
 
   async function load() {
     loadTracked();
@@ -149,9 +206,7 @@
       list = await api.listMods(inst.id);
       listCache.set(inst.id, list);
       error = null;
-      // Drop selections for files that are gone.
-      const files = new Set(list.mods.map((m) => m.file));
-      selected = new Set([...selected].filter((f) => files.has(f)));
+      sel.retain(new Set(list.mods.map((m) => m.file)));
     } catch (e) {
       error = message(e);
     }
@@ -168,32 +223,39 @@
 
   let mods = $derived(list?.mods ?? []);
   let enabledCount = $derived(mods.filter((m) => m.enabled).length);
+  let lockedCount = $derived(mods.filter((m) => tracked[m.file]?.locked).length);
   let shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
     return mods.filter(
       (m) =>
-        (filter === "all" || (filter === "enabled") === m.enabled) &&
+        (filter === "all" ||
+          (filter === "enabled" && m.enabled) ||
+          (filter === "disabled" && !m.enabled) ||
+          (filter === "updates" && !!updates[m.file] && !tracked[m.file]?.locked) ||
+          (filter === "locked" && !!tracked[m.file]?.locked)) &&
         (!q ||
           m.name.toLowerCase().includes(q) ||
           m.file.toLowerCase().includes(q) ||
           m.authors.some((a) => a.toLowerCase().includes(q))),
     );
   });
-  let allShownSelected = $derived(shown.length > 0 && shown.every((m) => selected.has(m.file)));
-
-  function toggleSelect(file: string) {
-    const next = new Set(selected);
-    if (next.has(file)) next.delete(file);
-    else next.add(file);
-    selected = next;
-  }
+  let order = $derived(shown.map((m) => m.file));
+  let allShownSelected = $derived(shown.length > 0 && shown.every((m) => sel.has(m.file)));
+  let selectedMods = $derived(mods.filter((m) => sel.has(m.file)));
+  let selectedUpdates = $derived(selectedMods.map((m) => updates[m.file]).filter((u) => u && !tracked[u.file]?.locked));
 
   function toggleAll() {
-    selected = allShownSelected ? new Set() : new Set(shown.map((m) => m.file));
+    if (allShownSelected) sel.clear();
+    else sel.set(order);
+  }
+
+  function rowClick(e: MouseEvent, m: ModEntry) {
+    if (onControl(e)) return;
+    sel.click(e, m.file, order);
   }
 
   async function setEnabled(targets: ModEntry[], enabled: boolean) {
-    const todo = targets.filter((m) => m.enabled !== enabled && !pending.has(m.file));
+    const todo = targets.filter((m) => m.enabled !== enabled && !pending.has(m.file) && !isLocked(m));
     if (todo.length === 0) return;
     const files = todo.map((m) => m.file);
     pending = new Set([...pending, ...files]);
@@ -214,55 +276,92 @@
           m.enabled = enabled;
         }
       }
+      sel.retain(new Set(list.mods.map((m) => m.file)), renamed);
     }
-    selected = new Set([...selected].map((f) => renamed.get(f) ?? f));
     pending = new Set([...pending].filter((f) => !files.includes(f)));
+    loadTracked();
     if (renamed.size > 0 && inst.state !== "idle") app.info("Mod changes take effect the next time you launch.");
   }
 
-  function selectedMods(): ModEntry[] {
-    return mods.filter((m) => selected.has(m.file));
+  function menuFor(m: ModEntry): MenuItem[] {
+    // Right-click on a selected row acts on the whole selection.
+    if (sel.has(m.file) && sel.size > 1) return bulkMenu();
+    const t = tracked[m.file];
+    const locked = !!t?.locked;
+    const u = locked ? undefined : updates[m.file];
+    return [
+      ...(u
+        ? [
+            { label: `Update to ${u.latest.version_number}`, run: () => update([u]) },
+            { label: "What's new", run: () => (changelog = u) },
+          ]
+        : []),
+      { label: m.enabled ? "Disable" : "Enable", disabled: locked, run: () => setEnabled([m], !m.enabled) },
+      { label: locked ? "Unlock" : "Lock", icon: locked ? LockOpen : Lock, run: () => setLocked([m], !locked) },
+      ...(t?.project_id
+        ? [
+            {
+              label: t.pinned ? "Allow updates" : "Pin this version",
+              disabled: locked,
+              run: () => setPinned(m, !t.pinned),
+            },
+            { label: "Open project page", run: () => openProject(m) },
+          ]
+        : []),
+      // Own builds go to Gitea; files Modrinth knows stay linked there.
+      ...(browse.giteaEnabled && (!t?.project_id || isGitea(t?.project_id))
+        ? [{ label: "Save to Gitea…", run: () => ((uploadFile = m.file), (uploadOpen = true)) }]
+        : []),
+      { label: "Show in folder", run: () => list && openFolder(list.dir) },
+      { label: "Remove…", danger: true, disabled: locked, run: () => remove([m]) },
+    ];
+  }
+
+  function bulkMenu(): MenuItem[] {
+    const s = selectedMods;
+    const free = s.filter((m) => !isLocked(m));
+    return [
+      ...(selectedUpdates.length
+        ? [{ label: `Update ${selectedUpdates.length}`, run: () => update(selectedUpdates) }]
+        : []),
+      { label: "Enable", disabled: !free.some((m) => !m.enabled), run: () => setEnabled(s, true) },
+      { label: "Disable", disabled: !free.some((m) => m.enabled), run: () => setEnabled(s, false) },
+      { label: "Lock", icon: Lock, disabled: free.length === 0, run: () => setLocked(s, true) },
+      { label: "Unlock", icon: LockOpen, disabled: free.length === s.length, run: () => setLocked(s, false) },
+      { label: `Remove ${free.length}…`, danger: true, disabled: free.length === 0, run: () => remove(s) },
+    ];
   }
 
   function more(e: MouseEvent, m: ModEntry) {
     e.stopPropagation();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menu = {
-      x: r.right - 200,
-      y: r.bottom + 4,
-      items: [
-        ...(updates[m.file]
-          ? [
-              { label: `Update to ${updates[m.file].latest.version_number}`, run: () => update([updates[m.file]]) },
-              { label: "What's new", run: () => (changelog = updates[m.file]) },
-            ]
-          : []),
-        { label: m.enabled ? "Disable" : "Enable", run: () => setEnabled([m], !m.enabled) },
-        ...(tracked[m.file]?.project_id
-          ? [
-              {
-                label: tracked[m.file].pinned ? "Allow updates" : "Pin this version",
-                run: () => setPinned(m, !tracked[m.file].pinned),
-              },
-              {
-                label: "Open project page",
-                run: () => openProject(m),
-              },
-            ]
-          : []),
-        // Own builds go to Gitea; files Modrinth knows stay linked there.
-        ...(browse.giteaEnabled && (!tracked[m.file]?.project_id || isGitea(tracked[m.file]?.project_id))
-          ? [{ label: "Save to Gitea…", run: () => ((uploadFile = m.file), (uploadOpen = true)) }]
-          : []),
-        { label: "Show in folder", run: () => list && openFolder(list.dir) },
-        { label: "Remove…", danger: true, run: () => remove(m) },
-      ],
-    };
+    menu = { x: r.right - 200, y: r.bottom + 4, items: menuFor(m) };
   }
 
+  function context(e: MouseEvent, m: ModEntry) {
+    e.preventDefault();
+    if (!sel.has(m.file)) sel.click(new MouseEvent("click"), m.file, order);
+    menu = { x: e.clientX, y: e.clientY, items: menuFor(m) };
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && sel.size && !menu && !changelog) sel.clear();
+  }
+
+  $effect(() => {
+    const all = () => sel.set(order);
+    window.addEventListener("app:select-all", all);
+    return () => window.removeEventListener("app:select-all", all);
+  });
+
+  const envLabel: Record<ModEnv, string> = {
+    client: "Client only",
+    server: "Server only",
+    both: "Client and server",
+  };
 </script>
 
-<svelte:window onfocus={load} />
+<svelte:window onfocus={load} onkeydown={keydown} />
 
 <div class="mods">
   <div class="toolbar">
@@ -277,6 +376,8 @@
         { value: "all", label: `All mods (${mods.length})` },
         { value: "enabled", label: `Enabled (${enabledCount})` },
         { value: "disabled", label: `Disabled (${mods.length - enabledCount})` },
+        ...(updateList.length ? [{ value: "updates" as const, label: `Updates (${updateList.length})` }] : []),
+        ...(lockedCount ? [{ value: "locked" as const, label: `Locked (${lockedCount})` }] : []),
       ]}
     />
     <span class="grow"></span>
@@ -314,52 +415,87 @@
       <button class="btn" onclick={() => list && openFolder(list.dir)}><FolderOpen size={15} /> Open mods folder</button>
     </div>
   {:else if list}
-    <div class="table" role="table" aria-label="Installed mods">
+    <div class="table" role="grid" aria-label="Installed mods" aria-multiselectable="true">
       <div class="row head" role="row">
         <span role="columnheader">
           <input
             type="checkbox"
             checked={allShownSelected}
-            indeterminate={!allShownSelected && shown.some((m) => selected.has(m.file))}
+            indeterminate={!allShownSelected && shown.some((m) => sel.has(m.file))}
             onchange={toggleAll}
             aria-label="Select all"
           />
         </span>
-        {#if selected.size > 0}
+        {#if sel.size > 0}
           <span class="bulk" role="columnheader">
-            <span class="num">{selected.size} selected</span>
-            <button class="btn ghost" onclick={() => setEnabled(selectedMods(), true)}>Enable</button>
-            <button class="btn ghost" onclick={() => setEnabled(selectedMods(), false)}>Disable</button>
-            <button class="btn ghost" onclick={() => (selected = new Set())}>Clear</button>
+            <span class="num">{sel.size} selected</span>
+            {#if selectedUpdates.length}
+              <button class="btn ghost" onclick={() => update(selectedUpdates)}><ArrowUp size={14} /> Update ({selectedUpdates.length})</button>
+            {/if}
+            <button class="btn ghost" onclick={() => setEnabled(selectedMods, true)}>Enable</button>
+            <button class="btn ghost" onclick={() => setEnabled(selectedMods, false)}>Disable</button>
+            <button class="btn ghost" onclick={() => setLocked(selectedMods, true)}><Lock size={14} /> Lock</button>
+            <button class="btn ghost" onclick={() => setLocked(selectedMods, false)}><LockOpen size={14} /> Unlock</button>
+            <button class="btn ghost danger" onclick={() => remove(selectedMods)}><Trash2 size={14} /> Remove</button>
+            <span class="grow"></span>
+            <button class="btn ghost" onclick={() => sel.clear()}>Clear</button>
           </span>
         {:else}
-          <span role="columnheader">Name</span>
-          <span role="columnheader" class="c-version">Version</span>
-          <span role="columnheader" class="c-size num">Size</span>
+          <span role="columnheader" class="c-name">Name</span>
+          <span role="columnheader" class="c-action">Action</span>
+          <span role="columnheader" class="c-author">Author</span>
+          <span role="columnheader" class="c-env">Env</span>
+          <span role="columnheader" class="c-active">Active</span>
           <span role="columnheader"></span>
           <span role="columnheader"></span>
         {/if}
       </div>
 
       {#each shown as m (m.file)}
-        <div class="row" class:off={!m.enabled} class:sel={selected.has(m.file)} role="row">
-          <span role="cell">
-            <input
-              type="checkbox"
-              checked={selected.has(m.file)}
-              onchange={() => toggleSelect(m.file)}
-              aria-label="Select {m.name}"
-            />
+        {@const t = tracked[m.file]}
+        {@const locked = !!t?.locked}
+        {@const u = locked ? undefined : updates[m.file]}
+        {@const icon = m.icon ?? t?.icon_url}
+        {@const env = t?.env ?? m.env}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+          class="row"
+          class:off={!m.enabled}
+          class:locked
+          class:sel={sel.has(m.file)}
+          role="row"
+          tabindex="-1"
+          aria-selected={sel.has(m.file)}
+          onclick={(e) => rowClick(e, m)}
+          onmousedown={(e) => e.shiftKey && e.preventDefault()}
+          oncontextmenu={(e) => context(e, m)}
+        >
+          <span role="gridcell" class="c-check">
+            {#if locked}
+              <button class="lock" title="Locked: click to unlock" aria-label="Unlock {m.name}" onclick={() => setLocked([m], false)}>
+                <Lock size={16} />
+              </button>
+            {:else}
+              <input
+                type="checkbox"
+                checked={sel.has(m.file)}
+                onclick={(e) => {
+                  e.preventDefault();
+                  sel.check(e, m.file, order);
+                }}
+                aria-label="Select {m.name}"
+              />
+            {/if}
           </span>
-          <span class="mod" role="cell">
+          <span class="mod" role="gridcell">
             {#snippet pic()}
-              {#if m.icon}
-                <img class="thumb" src={m.icon} alt="" draggable="false" />
+              {#if icon}
+                <img class="thumb" src={icon} alt="" draggable="false" />
               {:else}
                 <span class="thumb placeholder"><Package size={20} strokeWidth={1.5} /></span>
               {/if}
             {/snippet}
-            {#if tracked[m.file]?.project_id}
+            {#if t?.project_id}
               <button type="button" class="pic-btn" tabindex="-1" aria-hidden="true" onclick={() => openProject(m)}>
                 {@render pic()}
               </button>
@@ -367,47 +503,64 @@
               {@render pic()}
             {/if}
             <span class="names">
-              {#if tracked[m.file]?.project_id}
+              {#if t?.project_id}
                 <button
                   type="button"
                   class="name name-btn"
-                  title="Open the {isGitea(tracked[m.file]?.project_id) ? 'Gitea' : 'Modrinth'} page of {m.name}"
+                  title="Open the {isGitea(t.project_id) ? 'Gitea' : 'Modrinth'} page of {m.name}"
                   onclick={() => openProject(m)}>{m.name}</button
                 >
               {:else}
                 <span class="name selectable" title={m.description ?? m.name}>{m.name}</span>
               {/if}
-              <span class="by dim">
-                {#if m.authors.length}by {m.authors.slice(0, 3).join(", ")}{/if}
-                {#if m.loader}<span class="chip">{loaderNames[m.loader]}</span>{/if}
-              </span>
-              <span class="file faint" title={m.file}>{m.file}</span>
+              <span class="file faint" title="{m.file}{m.version ? ` · version ${m.version}` : ''}">{m.file}</span>
             </span>
           </span>
-          <span class="c-version dim" role="cell" title={m.version ?? ""}>
-            <span class="vtext">{m.version ?? tracked[m.file]?.version_number ?? "—"}</span>
-            {#if updates[m.file]}
-              {@const u = updates[m.file]}
-              <button
-                class="upd"
-                disabled={updating[m.file]}
-                title="Update to {u.latest.version_number}"
-                onclick={() => update([u])}
-              >
-                {#if updating[m.file]}<LoaderCircle size={12} class="spin" />{:else}<ArrowUp size={12} />{/if}
+          <span class="c-action" role="gridcell">
+            {#if updating[m.file]}
+              <span class="status"><LoaderCircle size={13} class="spin" /> Updating…</span>
+            {:else if locked}
+              <span class="status dim" title="Locked: not updated, enabled, disabled or removed">Locked</span>
+            {:else if u}
+              <button class="upd" title="Update to {u.latest.version_number}" onclick={() => update([u])}>
+                <ArrowUp size={12} /> Update
+              </button>
+              <button class="whatsnew faint" title="What's new in {u.latest.version_number}" onclick={() => (changelog = u)}>
                 {u.latest.version_number}
               </button>
-            {:else if tracked[m.file]?.pinned}
-              <span class="pinned" title="Pinned: excluded from updates"><Pin size={11} /> pinned</span>
+            {:else if t?.pinned}
+              <span class="status dim" title="Pinned: excluded from updates"><Pin size={11} /> Pinned</span>
+            {:else if !t?.project_id}
+              <span class="status faint" title={trackedLoaded ? "Not found on Modrinth or Gitea: no update checks" : ""}>
+                {trackedLoaded ? "Not tracked" : ""}
+              </span>
+            {:else if checking}
+              <span class="status faint">Checking…</span>
+            {:else if checked}
+              <span class="status dim">Up to date</span>
             {/if}
           </span>
-          <span class="c-size dim num" role="cell">{bytes(m.size)}</span>
-          <span role="cell">
+          <span class="c-author dim" role="gridcell" title={m.authors.join(", ")}>
+            {#if m.authors.length}
+              {m.authors[0]}{#if m.authors.length > 1}<span class="faint"> +{m.authors.length - 1}</span>{/if}
+            {/if}
+          </span>
+          <span class="c-env dim" role="gridcell">
+            {#if env}
+              <span class="env" title={envLabel[env]} aria-label={envLabel[env]}>
+                {#if env === "client"}<Monitor size={16} />{:else if env === "server"}<Server size={16} />{:else}<Monitor
+                    size={14}
+                  /><Server size={14} />{/if}
+              </span>
+            {/if}
+          </span>
+          <span class="c-active" role="gridcell">
             <input
               type="checkbox"
               class="switch"
               checked={m.enabled}
-              disabled={pending.has(m.file)}
+              disabled={pending.has(m.file) || locked}
+              title={locked ? "Locked" : ""}
               onchange={(e) => {
                 const on = e.currentTarget.checked;
                 e.currentTarget.checked = m.enabled;
@@ -416,7 +569,18 @@
               aria-label="{m.enabled ? 'Disable' : 'Enable'} {m.name}"
             />
           </span>
-          <span role="cell">
+          <span role="gridcell">
+            <button
+              class="btn ghost icon"
+              disabled={locked}
+              title={locked ? "Locked" : `Remove ${m.name}`}
+              aria-label="Remove {m.name}"
+              onclick={() => remove([m])}
+            >
+              <Trash2 size={16} />
+            </button>
+          </span>
+          <span role="gridcell">
             <button class="btn ghost icon" aria-label="More for {m.name}" onclick={(e) => more(e, m)}>
               <Ellipsis size={16} />
             </button>
@@ -512,10 +676,11 @@
 
   .row {
     display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) 150px 72px 48px 36px;
+    grid-template-columns: 36px minmax(0, 1fr) 120px minmax(0, 170px) 52px 56px 36px 36px;
     align-items: center;
     gap: var(--s2);
     min-height: 60px;
+    cursor: default;
     padding: var(--s1) var(--s3) var(--s1) var(--s2);
     border-top: 1px solid var(--border);
   }
@@ -523,6 +688,87 @@
   .row > span:first-child {
     display: grid;
     place-items: center;
+  }
+
+  .lock {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+
+  .lock:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .c-active {
+    display: grid;
+    justify-items: start;
+  }
+
+  .c-author {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+
+  .c-env {
+    display: grid;
+    justify-items: start;
+  }
+
+  .env {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+  }
+
+  .c-action {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .whatsnew {
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .whatsnew:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
+
+  .bulk .grow {
+    flex: 1;
+  }
+
+  .bulk .danger {
+    color: var(--danger);
   }
 
   .row:hover:not(.head) {
@@ -623,36 +869,13 @@
     text-underline-offset: 3px;
   }
 
-  .by {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    font-size: 12px;
-  }
 
-  .by .chip {
-    height: 16px;
-    font-size: 10px;
-  }
 
   .file {
     font-size: 11px;
   }
 
-  .c-version {
-    display: grid;
-    justify-items: start;
-    gap: 2px;
-    min-width: 0;
-    font-size: 12px;
-  }
 
-  .vtext {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 
   .upd {
     display: inline-flex;
@@ -673,13 +896,6 @@
     cursor: pointer;
   }
 
-  .pinned {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    color: var(--text-faint);
-    font-size: 11px;
-  }
 
   .btn.update {
     border: 0;
@@ -702,15 +918,17 @@
     }
   }
 
-  .c-size {
-    font-size: 12px;
-    text-align: right;
-  }
 
   .row.off .mod,
-  .row.off .c-version,
-  .row.off .c-size {
+  .row.off .c-action,
+  .row.off .c-author,
+  .row.off .c-env {
     opacity: 0.5;
+  }
+
+  .row.locked .c-active,
+  .row.locked .btn:disabled {
+    opacity: 0.45;
   }
 
   .none {
@@ -736,11 +954,11 @@
 
   @media (max-width: 760px) {
     .row {
-      grid-template-columns: 36px minmax(0, 1fr) 48px 36px;
+      grid-template-columns: 36px minmax(0, 1fr) 100px 56px 36px 36px;
     }
 
-    .c-version,
-    .c-size {
+    .c-author,
+    .c-env {
       display: none;
     }
   }

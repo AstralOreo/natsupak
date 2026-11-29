@@ -8,8 +8,17 @@
   let {
     inst,
     layout = "grid",
+    selected = false,
     oncontext,
-  }: { inst: Instance; layout?: "grid" | "list"; oncontext?: (e: MouseEvent, inst: Instance) => void } = $props();
+    onselect,
+  }: {
+    inst: Instance;
+    layout?: "grid" | "list";
+    selected?: boolean;
+    oncontext?: (e: MouseEvent, inst: Instance) => void;
+    /** Ctrl/Shift+click (or any click while a selection exists) selects instead of opening. */
+    onselect?: (e: MouseEvent, inst: Instance) => boolean;
+  } = $props();
 
   let busy = $derived(inst.state !== "idle");
 </script>
@@ -17,10 +26,16 @@
 <!-- A card is a link to the instance; the play button is a separate control inside it. -->
 <div
   class="card {layout}"
+  class:selected
   role="link"
   tabindex="0"
   aria-label="{inst.config.name}, Minecraft {inst.config.minecraft_version}"
-  onclick={() => app.openInstance(inst.id)}
+  aria-current={selected || undefined}
+  onmousedown={(e) => e.shiftKey && e.preventDefault()}
+  onclick={(e) => {
+    if (onselect?.(e, inst)) return;
+    app.openInstance(inst.id);
+  }}
   onkeydown={(e) => e.key === "Enter" && e.target === e.currentTarget && app.openInstance(inst.id)}
   oncontextmenu={(e) => {
     e.preventDefault();
@@ -64,6 +79,11 @@
 
   .card:hover {
     background: var(--surface-2);
+  }
+
+  .card.selected {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
 
   /* Grid tile ------------------------------------------------------------ */

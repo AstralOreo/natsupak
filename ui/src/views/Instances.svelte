@@ -1,6 +1,11 @@
 <script lang="ts">
   import Select from "../components/Select.svelte";
-  import { FileDown, LayoutGrid, List, Plus, Search } from "@lucide/svelte";
+  import { FileDown, FolderInput, LayoutGrid, List, Plus, Search, Trash2, X } from "@lucide/svelte";
+  import { ask } from "@tauri-apps/plugin-dialog";
+  import ContextMenu, { type MenuItem } from "../components/ContextMenu.svelte";
+  import InstanceDialogs from "../components/InstanceDialogs.svelte";
+  import { api, message } from "../lib/api";
+  import { Selection } from "../lib/selection.svelte";
   import GameHeader from "../components/GameHeader.svelte";
   import InstanceCard from "../components/InstanceCard.svelte";
   import NewInstanceDialog from "../components/NewInstanceDialog.svelte";
@@ -48,9 +53,85 @@
     return [...map.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : collator.compare(a, b)));
   });
   let hasGroups = $derived(groups.some(([g]) => g !== ""));
+
+  // Multi-selection: Ctrl+click adds/removes, Shift+click selects a range.
+  // A plain click still opens the instance.
+  const sel = new Selection();
+  let order = $derived(groups.flatMap(([, l]) => l.map((i) => i.id)));
+  let chosen = $derived(app.instances.filter((i) => sel.has(i.id)));
+  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  let moving = $state<"group" | null>(null);
+
+  $effect(() => sel.retain(new Set(app.instances.map((i) => i.id))));
+
+  function select(e: MouseEvent, inst: Instance): boolean {
+    if (!(e.ctrlKey || e.metaKey || e.shiftKey)) {
+      sel.clear();
+      return false;
+    }
+    sel.click(e, inst.id, order);
+    return true;
+  }
+
+  function context(e: MouseEvent, inst: Instance) {
+    if (sel.has(inst.id) && sel.size > 1) {
+      menu = {
+        x: e.clientX,
+        y: e.clientY,
+        items: [
+          { label: `Move ${sel.size} to…`, icon: FolderInput, run: () => (moving = "group") },
+          { label: `Delete ${sel.size} instances…`, icon: Trash2, danger: true, run: removeChosen },
+        ],
+      };
+    } else {
+      sel.clear();
+      app.openInstanceMenu(e, inst);
+    }
+  }
+
+  async function removeChosen() {
+    const busy = chosen.filter((i) => i.state !== "idle");
+    const todo = chosen.filter((i) => i.state === "idle");
+    if (todo.length === 0) {
+      app.error("Running instances can't be deleted.");
+      return;
+    }
+    const names = todo.map((i) => `• ${i.config.name}`).join("\n");
+    const ok = await ask(
+      `Delete ${todo.length} instance${todo.length === 1 ? "" : "s"}? All their saved games are deleted as well.\n\n${names}${
+        busy.length ? `\n\n${busy.length} running instance${busy.length === 1 ? " is" : "s are"} skipped.` : ""
+      }`,
+      { title: "Delete instances", kind: "warning", okLabel: "Delete", cancelLabel: "Cancel" },
+    );
+    if (!ok) return;
+    let done = 0;
+    for (const i of todo) {
+      try {
+        await api.deleteInstance(i.id);
+        app.instances = app.instances.filter((x) => x.id !== i.id);
+        done++;
+      } catch (e) {
+        app.error(`${i.config.name}: ${message(e)}`);
+      }
+    }
+    sel.clear();
+    if (done) app.info(`Deleted ${done} instance${done === 1 ? "" : "s"}`);
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && sel.size && !menu && !moving) sel.clear();
+  }
+
+  $effect(() => {
+    const all = () => sel.set(order);
+    window.addEventListener("app:select-all", all);
+    return () => window.removeEventListener("app:select-all", all);
+  });
   let total = $derived(groups.reduce((n, [, l]) => n + l.length, 0));
 
 </script>
+
+<svelte:window onkeydown={keydown} />
 
 <div class="page">
   <GameHeader active="instances">
@@ -65,6 +146,16 @@
       <Search size={15} />
       <input type="search" placeholder="Search instances" bind:value={query} aria-label="Search instances" />
     </label>
+    {#if sel.size > 0}
+      <span class="bulk">
+        <span class="num">{sel.size} selected</span>
+        <button class="btn ghost" onclick={() => (moving = "group")}><FolderInput size={14} /> Move to…</button>
+        <button class="btn ghost danger" onclick={removeChosen}><Trash2 size={14} /> Delete…</button>
+        <button class="btn ghost icon" title="Clear selection" aria-label="Clear selection" onclick={() => sel.clear()}
+          ><X size={15} /></button
+        >
+      </span>
+    {/if}
     <span class="grow"></span>
     <label class="sort">
       <span class="dim">Sort by</span>
@@ -119,7 +210,7 @@
           {/if}
           <div class={layout}>
             {#each list as inst (inst.id)}
-              <InstanceCard {inst} {layout} oncontext={(e, i) => app.openInstanceMenu(e, i)} />
+              <InstanceCard {inst} {layout} selected={sel.has(inst.id)} onselect={select} oncontext={context} />
             {/each}
           </div>
         </section>
@@ -129,6 +220,12 @@
 </div>
 
 <NewInstanceDialog bind:open={creating} />
+
+{#if menu}
+  <ContextMenu {...menu} onclose={() => (menu = null)} />
+{/if}
+
+<InstanceDialogs target={chosen[0] ?? null} others={chosen.slice(1)} bind:mode={moving} />
 
 
 <style>
@@ -149,6 +246,17 @@
 
   .grow {
     flex: 1;
+  }
+
+  .bulk {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    padding-left: var(--s2);
+  }
+
+  .bulk .btn {
+    height: 30px;
   }
 
   .search {

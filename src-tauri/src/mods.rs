@@ -37,6 +37,8 @@ pub struct ModEntry {
     loader: Option<&'static str>,
     /// PNG data URL, at most 64×64.
     icon: Option<String>,
+    /// "client", "server" or "both" when the jar says (Fabric, Quilt).
+    env: Option<&'static str>,
     size: u64,
     /// Unix milliseconds.
     modified: u64,
@@ -58,6 +60,7 @@ struct Meta {
     description: Option<String>,
     loader: Option<&'static str>,
     icon_path: Option<String>,
+    env: Option<&'static str>,
 }
 
 fn mods_dir(state: &AppState, id: &str) -> CmdResult<PathBuf> {
@@ -90,7 +93,11 @@ pub fn set_mod_enabled(state: State<'_, AppState>, id: String, file: String, ena
     if file.contains(['/', '\\']) || file.starts_with('.') || !is_mod_file(&file) {
         return err("Not a mod file");
     }
-    let dir = mods_dir(&state, &id)?;
+    let inst = Instance::load(&state.data()?, &id)?;
+    if natsu_mods::content::is_locked(&natsu_mods::content::Target::of(&inst), "mods", &file) {
+        return err(format!("{file} is locked. Unlock it to enable or disable it."));
+    }
+    let dir = inst.game_dir().join("mods");
     let from = dir.join(&file);
     if !from.is_file() {
         return err(format!("{file} is no longer in the mods folder"));
@@ -202,6 +209,7 @@ pub(crate) fn read_mods(dir: &Path) -> Vec<ModEntry> {
                 description: meta.description,
                 loader: meta.loader,
                 icon,
+                env: meta.env,
                 size: f.size,
                 modified: f.modified,
                 path: f.path.to_string_lossy().into_owned(),
@@ -510,7 +518,18 @@ fn fabric(text: &str) -> Option<Meta> {
         description: str_of(&v["description"]),
         loader: Some("fabric"),
         icon_path: icon_of(&v["icon"]),
+        env: side(str_of(&v["environment"]).as_deref()),
     })
+}
+
+/// Fabric `environment` / Quilt `minecraft.environment`.
+fn side(v: Option<&str>) -> Option<&'static str> {
+    match v? {
+        "client" => Some("client"),
+        "server" | "dedicated_server" => Some("server"),
+        "*" => Some("both"),
+        _ => None,
+    }
 }
 
 fn quilt(text: &str) -> Option<Meta> {
@@ -529,6 +548,7 @@ fn quilt(text: &str) -> Option<Meta> {
         description: str_of(&md["description"]),
         loader: Some("quilt"),
         icon_path: icon_of(&md["icon"]),
+        env: side(str_of(&v["minecraft"]["environment"]).as_deref()),
     })
 }
 
@@ -553,6 +573,7 @@ fn forge(text: &str, loader: &'static str) -> Option<Meta> {
         description: s("description"),
         loader: Some(loader),
         icon_path: s("logoFile"),
+        env: None,
     })
 }
 
@@ -572,6 +593,7 @@ fn mcmod(text: &str) -> Option<Meta> {
         description: str_of(&m["description"]),
         loader: Some("forge"),
         icon_path: str_of(&m["logoFile"]),
+        env: None,
     })
 }
 

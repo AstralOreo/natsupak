@@ -240,9 +240,13 @@ export interface ModEntry {
   loader: ModLoader | null;
   /** PNG data URL. */
   icon: string | null;
+  /** From the jar (Fabric/Quilt). */
+  env: ModEnv | null;
   size: number;
   modified: number;
 }
+
+export type ModEnv = "client" | "server" | "both";
 
 export interface ModsList {
   dir: string;
@@ -381,6 +385,11 @@ export interface InstalledContent {
   version_id: string | null;
   version_number: string | null;
   pinned: boolean;
+  /** No updates, enabling/disabling or removal until unlocked. */
+  locked: boolean;
+  env: ModEnv | null;
+  /** Project icon from Modrinth/Gitea/CurseForge, for jars without one. */
+  icon_url: string | null;
 }
 
 export interface ContentUpdate {

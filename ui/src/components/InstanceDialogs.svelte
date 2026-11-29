@@ -9,8 +9,14 @@
 
   let {
     target,
+    others = [],
     mode = $bindable(null),
-  }: { target: Instance | null; mode: "group" | "clone" | "image" | null } = $props();
+  }: {
+    target: Instance | null;
+    /** More instances moved along with `target` (group mode, multi-selection). */
+    others?: Instance[];
+    mode: "group" | "clone" | "image" | null;
+  } = $props();
 
   let open = $state(false);
   let text = $state("");
@@ -38,8 +44,10 @@
     error = null;
     try {
       if (mode === "group") {
-        app.put(await api.setInstanceGroup(target.id, text.trim() || null));
-        app.info(text.trim() ? `Moved ${target.config.name} to ${text.trim()}` : `${target.config.name} is no longer grouped`);
+        const group = text.trim() || null;
+        for (const i of [target, ...others]) app.put(await api.setInstanceGroup(i.id, group));
+        const what = others.length ? `${others.length + 1} instances` : target.config.name;
+        app.info(group ? `Moved ${what} to ${group}` : `${what} ${others.length ? "are" : "is"} no longer grouped`);
       } else if (mode === "clone") {
         const copy = await api.cloneInstance(target.id, text);
         app.put(copy);

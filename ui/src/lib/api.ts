@@ -110,6 +110,8 @@ export const api = {
   contentRemove: (id: string, folder: string, file: string) => invoke<void>("content_remove", { id, folder, file }),
   contentSetPinned: (id: string, folder: string, file: string, pinned: boolean) =>
     invoke<void>("content_set_pinned", { id, folder, file, pinned }),
+  contentSetLocked: (id: string, folder: string, file: string, locked: boolean) =>
+    invoke<void>("content_set_locked", { id, folder, file, locked }),
   packImport: (path: string, name: string | null = null) => invoke<ImportReport>("pack_import", { path, name }),
   packFetchManual: (id: string, files: ManualFile[]) => invoke<string[]>("pack_fetch_manual", { id, files }),
   packInstall: (versionId: string, title: string) => invoke<ImportReport>("pack_install", { versionId, title }),

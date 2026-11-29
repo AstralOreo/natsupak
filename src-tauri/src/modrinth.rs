@@ -68,7 +68,12 @@ pub async fn modrinth_categories(state: State<'_, AppState>) -> CmdResult<Vec<Ca
 /// Installed content of an instance, identified on Modrinth where possible.
 #[tauri::command]
 pub async fn content_list(state: State<'_, AppState>, id: String) -> CmdResult<Vec<Installed>> {
-    Ok(content::scan(&catalog(&state).await, &target(&state, &id)?).await?)
+    let t = target(&state, &id)?;
+    let mut items = content::scan(&catalog(&state).await, &t).await?;
+    if let Ok(cf) = state.curseforge() {
+        let _ = content::fill_curseforge_icons(&cf, &t, &mut items).await;
+    }
+    Ok(items)
 }
 
 #[tauri::command]
@@ -170,4 +175,15 @@ pub fn content_set_pinned(
     pinned: bool,
 ) -> CmdResult<()> {
     Ok(content::set_pinned(&target(&state, &id)?, &folder, &file, pinned)?)
+}
+
+#[tauri::command]
+pub fn content_set_locked(
+    state: State<'_, AppState>,
+    id: String,
+    folder: String,
+    file: String,
+    locked: bool,
+) -> CmdResult<()> {
+    Ok(content::set_locked(&target(&state, &id)?, &folder, &file, locked)?)
 }

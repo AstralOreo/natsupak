@@ -103,6 +103,7 @@ fn main() {
             modrinth::content_install,
             modrinth::content_remove,
             modrinth::content_set_pinned,
+            modrinth::content_set_locked,
             modpacks::pack_import,
             modpacks::pack_install,
             modpacks::pack_export_entries,
