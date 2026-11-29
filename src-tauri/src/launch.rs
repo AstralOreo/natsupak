@@ -68,11 +68,14 @@ fn emit_state(app: &AppHandle, id: &str, state: RunState) {
     );
 }
 
+fn now_ms() -> Option<u64> {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).ok()
+}
+
 fn launcher_log(app: &AppHandle, id: &str, level: LogLevel, text: impl Into<String>) {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).ok();
     let entry = LogEntry {
         level,
-        timestamp: now,
+        timestamp: now_ms(),
         thread: None,
         logger: Some("launcher".into()),
         text: text.into(),
@@ -306,7 +309,10 @@ async fn forward_logs(app: AppHandle, id: String, mut logs: GameLogs) {
         tokio::select! {
             line = logs.recv() => match line {
                 Some(line) => {
-                    if let Some(entry) = parser.feed(&line) {
+                    if let Some(mut entry) = parser.feed(&line) {
+                        // Plain lines (mods printing to stdout, stack traces, or a
+                        // mod replacing the XML log layout) carry no time: use arrival.
+                        entry.timestamp = entry.timestamp.or_else(now_ms);
                         batch.push(entry);
                         if batch.len() >= 500 {
                             flush(&mut batch);
@@ -318,7 +324,10 @@ async fn forward_logs(app: AppHandle, id: String, mut logs: GameLogs) {
             _ = tick.tick() => flush(&mut batch),
         }
     }
-    batch.extend(parser.flush());
+    batch.extend(parser.flush().map(|mut e| {
+        e.timestamp = e.timestamp.or_else(now_ms);
+        e
+    }));
     flush(&mut batch);
 }
 
