@@ -34,7 +34,7 @@
   import { openFolder } from "../lib/actions";
   import { api, message } from "../lib/api";
   import { loaderLabel } from "../lib/format";
-  import { Selection, onControl } from "../lib/selection.svelte";
+  import { Selection } from "../lib/selection.svelte";
   import { app } from "../lib/store.svelte";
   import type { InstalledContent, Instance, ModEntry, ModEnv } from "../lib/types";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -249,11 +249,6 @@
     else sel.set(order);
   }
 
-  function rowClick(e: MouseEvent, m: ModEntry) {
-    if (onControl(e)) return;
-    sel.click(e, m.file, order);
-  }
-
   async function setEnabled(targets: ModEntry[], enabled: boolean) {
     const todo = targets.filter((m) => m.enabled !== enabled && !pending.has(m.file) && !isLocked(m));
     if (todo.length === 0) return;
@@ -340,7 +335,6 @@
 
   function context(e: MouseEvent, m: ModEntry) {
     e.preventDefault();
-    if (!sel.has(m.file)) sel.click(new MouseEvent("click"), m.file, order);
     menu = { x: e.clientX, y: e.clientY, items: menuFor(m) };
   }
 
@@ -467,7 +461,7 @@
         {@const icon = m.icon ?? t?.icon_url}
         {@const env = t?.env ?? m.env}
         {@const source = sourceOf(t)}
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <!-- Selection is only through the checkbox; the row itself does nothing on click. -->
         <div
           class="row"
           class:off={!m.enabled}
@@ -476,7 +470,6 @@
           role="row"
           tabindex="-1"
           aria-selected={sel.has(m.file)}
-          onclick={(e) => rowClick(e, m)}
           onmousedown={(e) => e.shiftKey && e.preventDefault()}
           oncontextmenu={(e) => context(e, m)}
         >
@@ -829,7 +822,8 @@
     background: var(--surface-2);
   }
 
-  .row.sel {
+  .row.sel,
+  .row.sel:hover:not(.head) {
     background: var(--accent-soft);
   }
 

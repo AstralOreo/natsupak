@@ -62,9 +62,3 @@ export class Selection {
     if (this.anchor) this.anchor = renamed?.get(this.anchor) ?? this.anchor;
   }
 }
-
-/** True when the click landed on a control inside the row (switch, button, link). */
-export function onControl(e: Event): boolean {
-  const t = e.target as HTMLElement | null;
-  return !!t?.closest("button, input, a, select, textarea, [role=switch], [data-no-select]");
-}
