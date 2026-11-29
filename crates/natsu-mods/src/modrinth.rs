@@ -132,6 +132,10 @@ pub struct Project {
     pub team: Option<String>,
     pub published: Option<String>,
     pub updated: Option<String>,
+    /// Page to open for "Open in browser" when it is not modrinth.com
+    /// (set for Gitea projects).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,9 +256,20 @@ impl SortIndex {
     }
 }
 
+/// Where a search runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    #[default]
+    Modrinth,
+    Gitea,
+}
+
 /// A search request. Facets inside one group are OR-ed, groups are AND-ed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchQuery {
+    #[serde(default)]
+    pub source: Source,
     #[serde(default)]
     pub query: String,
     pub project_type: Option<ProjectType>,
@@ -279,6 +294,7 @@ fn default_limit() -> u32 {
 impl Default for SearchQuery {
     fn default() -> Self {
         Self {
+            source: Source::default(),
             query: String::new(),
             project_type: None,
             categories: Vec::new(),

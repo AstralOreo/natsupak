@@ -41,6 +41,28 @@ pub struct Config {
     /// Discord application id for Rich Presence; the built-in one when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discord_app_id: Option<String>,
+    /// A Gitea (or Forgejo) server used as an extra mod source. Its access
+    /// token lives in the keyring, never here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gitea: Option<GiteaSource>,
+}
+
+/// A Gitea server whose repos tagged with `topic` are mods (one repo per
+/// mod, one release per version).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiteaSource {
+    /// Base URL, e.g. `https://gitea.example.net`.
+    pub url: String,
+    #[serde(default = "default_gitea_topic")]
+    pub topic: String,
+    /// User that uploads go under. When unset it is asked from the server,
+    /// which needs a token with the `read:user` scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+pub fn default_gitea_topic() -> String {
+    "minecraft-mod".into()
 }
 
 fn yes() -> bool {
@@ -93,6 +115,7 @@ impl Default for Config {
             game: GameDefaults::default(),
             discord_presence: true,
             discord_app_id: None,
+            gitea: None,
         }
     }
 }

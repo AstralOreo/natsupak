@@ -6,7 +6,7 @@ use natsu_download::ProgressFn;
 
 use natsu_core::instance::Instance;
 use natsu_mods::{
-    InstallReport, Installed, Modrinth, Request, Target, Update, content,
+    Catalog, InstallReport, Installed, Modrinth, Request, Target, Update, content,
     modrinth::{Category, Project, SearchQuery, SearchResults, Version},
 };
 use serde::Serialize;
@@ -21,13 +21,17 @@ fn client(state: &AppState) -> Modrinth {
     Modrinth::new(state.dl())
 }
 
+async fn catalog(state: &AppState) -> Catalog {
+    state.catalog().await
+}
+
 fn target(state: &AppState, id: &str) -> CmdResult<Target> {
     Ok(Target::of(&Instance::load(&state.data()?, id)?))
 }
 
 #[tauri::command]
 pub async fn modrinth_search(state: State<'_, AppState>, query: SearchQuery) -> CmdResult<SearchResults> {
-    Ok(client(&state).search(&query).await?)
+    Ok(catalog(&state).await.search(&query).await?)
 }
 
 #[derive(Serialize)]
@@ -40,14 +44,10 @@ pub struct ProjectDto {
 
 #[tauri::command]
 pub async fn modrinth_project(state: State<'_, AppState>, id: String) -> CmdResult<ProjectDto> {
-    let mr = client(&state);
-    let (project, members) = tokio::join!(mr.project(&id), mr.members(&id));
-    let mut members = members.unwrap_or_default();
-    members.sort_by_key(|m| (m.role != "Owner", m.ordering));
-    Ok(ProjectDto {
-        project: project?,
-        author: members.into_iter().next().map(|m| m.user.username),
-    })
+    let cat = catalog(&state).await;
+    let project = cat.project(&id).await?;
+    let author = cat.author(&project).await;
+    Ok(ProjectDto { project, author })
 }
 
 #[tauri::command]
@@ -57,7 +57,7 @@ pub async fn modrinth_versions(
     loaders: Vec<String>,
     game_versions: Vec<String>,
 ) -> CmdResult<Vec<Version>> {
-    Ok(client(&state).versions(&id, &loaders, &game_versions).await?)
+    Ok(catalog(&state).await.versions(&id, &loaders, &game_versions).await?)
 }
 
 #[tauri::command]
@@ -68,12 +68,12 @@ pub async fn modrinth_categories(state: State<'_, AppState>) -> CmdResult<Vec<Ca
 /// Installed content of an instance, identified on Modrinth where possible.
 #[tauri::command]
 pub async fn content_list(state: State<'_, AppState>, id: String) -> CmdResult<Vec<Installed>> {
-    Ok(content::scan(&client(&state), &target(&state, &id)?).await?)
+    Ok(content::scan(&catalog(&state).await, &target(&state, &id)?).await?)
 }
 
 #[tauri::command]
 pub async fn content_updates(state: State<'_, AppState>, id: String) -> CmdResult<Vec<Update>> {
-    Ok(content::check_updates(&client(&state), &target(&state, &id)?).await?)
+    Ok(content::check_updates(&catalog(&state).await, &target(&state, &id)?).await?)
 }
 
 /// Installs (or updates) projects with their required dependencies. Shows
@@ -88,7 +88,7 @@ pub async fn content_install(
 ) -> CmdResult<InstallReport> {
     let data = state.data()?;
     let target = target(&state, &id)?;
-    let mr = client(&state);
+    let mr = catalog(&state).await;
     run_task(&app, &state, id, title, "content", move |progress| async move {
         content::install(&mr, &data, &target, &requests, Some(progress)).await
     })

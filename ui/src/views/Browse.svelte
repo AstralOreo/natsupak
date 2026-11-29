@@ -40,7 +40,7 @@
   import { browse, installable, typeLabels } from "../lib/browse.svelte";
   import { agoIso, compact, loaderLabel } from "../lib/format";
   import { app } from "../lib/store.svelte";
-  import type { ProjectType, SearchHit, SortIndex } from "../lib/types";
+  import { isGitea, type ProjectType, type SearchHit, type SortIndex } from "../lib/types";
 
   const types: ProjectType[] = ["mod", "resourcepack", "shader", "modpack"];
   const sorts: { id: SortIndex; label: string }[] = [
@@ -97,12 +97,14 @@
   });
 
   let target = $derived(browse.target);
+  let sourceName = $derived(browse.source === "gitea" ? "Gitea" : "Modrinth");
+  browse.checkGitea();
   let canInstall = $derived(installable.includes(browse.type));
 
   // Search as filters change; typing is debounced.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    void [browse.type, browse.categories.length, browse.sort, browse.targetId, browse.loaders.length, browse.gameVersion];
+    void [browse.source, browse.type, browse.categories.length, browse.sort, browse.targetId, browse.loaders.length, browse.gameVersion];
     void browse.categories.join();
     untrack(() => browse.search());
   });
@@ -151,7 +153,7 @@
   }
 
   function open(hit: SearchHit) {
-    app.go({ view: "project", id: hit.slug ?? hit.project_id });
+    app.go({ view: "project", id: isGitea(hit.project_id) ? hit.project_id : (hit.slug ?? hit.project_id) });
   }
 </script>
 
@@ -235,13 +237,23 @@
       </div>
 
       <div class="toolbar">
+        {#if browse.giteaEnabled}
+          <Select
+            bind:value={browse.source}
+            label="Source"
+            options={[
+              { value: "modrinth", label: "Modrinth" },
+              { value: "gitea", label: "Gitea" },
+            ]}
+          />
+        {/if}
         <label class="search">
           <Search size={15} />
           <input
             value={browse.query}
             oninput={(e) => typed(e.currentTarget.value)}
-            placeholder="Search {typeLabels[browse.type]?.plural.toLowerCase() ?? ''} on Modrinth"
-            aria-label="Search Modrinth"
+            placeholder="Search {typeLabels[browse.type]?.plural.toLowerCase() ?? ''} on {sourceName}"
+            aria-label="Search {sourceName}"
           />
         </label>
         <label class="field">
@@ -265,7 +277,7 @@
       {#if browse.error}
         <div class="empty">
           <PackageSearch size={40} strokeWidth={1.3} />
-          <h2>Modrinth did not answer</h2>
+          <h2>{sourceName} did not answer</h2>
           <p>{browse.error}</p>
           <button class="btn" onclick={() => browse.search()}>Try again</button>
         </div>

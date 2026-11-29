@@ -22,6 +22,8 @@
   import { app } from "../lib/store.svelte";
   import type { InstalledContent, Instance, ModEntry } from "../lib/types";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import GiteaUploadDialog from "./GiteaUploadDialog.svelte";
+  import { isGitea } from "../lib/types";
 
   let { inst }: { inst: Instance } = $props();
 
@@ -43,6 +45,9 @@
   let checking = $state(false);
   let updating = $state<Record<string, boolean>>({});
   let changelog = $state<ContentUpdate | null>(null);
+  let uploadFile = $state<string | null>(null);
+  let uploadOpen = $state(false);
+  browse.checkGitea();
 
   async function loadTracked() {
     try {
@@ -245,6 +250,10 @@
               },
             ]
           : []),
+        // Own builds go to Gitea; files Modrinth knows stay linked there.
+        ...(browse.giteaEnabled && (!tracked[m.file]?.project_id || isGitea(tracked[m.file]?.project_id))
+          ? [{ label: "Save to Gitea…", run: () => ((uploadFile = m.file), (uploadOpen = true)) }]
+          : []),
         { label: "Show in folder", run: () => list && openFolder(list.dir) },
         { label: "Remove…", danger: true, run: () => remove(m) },
       ],
@@ -362,7 +371,7 @@
                 <button
                   type="button"
                   class="name name-btn"
-                  title="Open {m.name} on Modrinth"
+                  title="Open the {isGitea(tracked[m.file]?.project_id) ? 'Gitea' : 'Modrinth'} page of {m.name}"
                   onclick={() => openProject(m)}>{m.name}</button
                 >
               {:else}
@@ -419,6 +428,10 @@
     </div>
   {/if}
 </div>
+
+{#if uploadFile}
+  <GiteaUploadDialog bind:open={uploadOpen} {inst} file={uploadFile} ondone={() => loadTracked()} />
+{/if}
 
 {#if menu}
   <ContextMenu {...menu} onclose={() => (menu = null)} />

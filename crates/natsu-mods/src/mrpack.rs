@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::{
+    catalog::Catalog,
     Modrinth, Target,
     content::{self, cache_path, place},
 };
@@ -214,6 +215,28 @@ pub struct ImportReport {
     /// whose authors disabled third-party downloads): "name — page URL".
     #[serde(default)]
     pub unavailable: Vec<String>,
+    /// The same files, for fetching them from the browser's downloads.
+    #[serde(default)]
+    pub manual: Vec<ManualFile>,
+    /// Files CurseForge would not hand out that came from Modrinth instead.
+    #[serde(default)]
+    pub from_modrinth: usize,
+}
+
+/// A file the user downloads in the browser; the launcher picks it up from
+/// the downloads folder (by name or SHA-1) and puts it in place.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManualFile {
+    pub name: String,
+    /// The project's name.
+    pub title: String,
+    /// Page with the download button.
+    pub page: String,
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: u64,
+    /// Content folder inside the game folder (`mods`).
+    pub folder: String,
 }
 
 /// The full loader version (as `instance.toml` stores it) for the version a
@@ -296,6 +319,8 @@ pub async fn import(
             overrides,
             skipped,
             unavailable: Vec::new(),
+            manual: Vec::new(),
+            from_modrinth: 0,
         }),
         Err(e) => {
             let _ = std::fs::remove_dir_all(&inst.dir);
@@ -386,7 +411,7 @@ async fn fill(
     .map_err(join_err)??;
 
     // Records hashes and Modrinth ids for the new files (best effort offline).
-    content::scan(mr, &Target::of(inst)).await?;
+    content::scan(&Catalog::from(mr), &Target::of(inst)).await?;
     Ok((wanted.len(), overrides, skipped))
 }
 
@@ -517,7 +542,7 @@ pub async fn export(mr: &Modrinth, inst: &Instance, out: &Path, opts: &ExportOpt
     let selected = selected_files(inst, &opts.include)?;
     let chosen: HashSet<&str> = selected.iter().map(|(r, _)| r.as_str()).collect();
     let target = Target::of(inst);
-    let items: Vec<_> = content::scan(mr, &target)
+    let items: Vec<_> = content::scan(&Catalog::from(mr), &target)
         .await?
         .into_iter()
         .filter(|i| i.enabled && chosen.contains(format!("{}/{}", i.folder, i.file).as_str()))

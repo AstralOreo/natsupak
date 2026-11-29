@@ -10,6 +10,7 @@ import type {
   SearchHit,
   SearchQuery,
   SortIndex,
+  Source,
 } from "./types";
 
 /** Modrinth loader names whose mods run on an instance (mirrors Target::mod_loaders). */
@@ -36,6 +37,9 @@ const PAGE = 20;
 class BrowseStore {
   /** Instance results are filtered for and installed into. */
   targetId = $state<string | null>(null);
+  /** Where searches run; Gitea only when a server is set in Settings. */
+  source = $state<Source>("modrinth");
+  giteaEnabled = $state(false);
   type = $state<ProjectType>("mod");
   query = $state("");
   categories = $state<string[]>([]);
@@ -70,6 +74,7 @@ class BrowseStore {
   query_(offset: number): SearchQuery {
     const t = this.target;
     return {
+      source: this.source,
       query: this.query.trim(),
       project_type: this.type,
       categories: this.categories,
@@ -79,6 +84,16 @@ class BrowseStore {
       offset,
       limit: PAGE,
     };
+  }
+
+  /** Shows the source switch when a Gitea server is configured. */
+  async checkGitea() {
+    try {
+      this.giteaEnabled = !!(await api.giteaStatus()).url;
+    } catch {
+      this.giteaEnabled = false;
+    }
+    if (!this.giteaEnabled) this.source = "modrinth";
   }
 
   async search(more = false) {

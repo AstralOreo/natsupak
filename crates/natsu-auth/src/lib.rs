@@ -8,6 +8,7 @@ mod error;
 pub mod minecraft;
 pub mod msa;
 pub mod store;
+pub mod tokens;
 pub mod xbox;
 
 use std::{

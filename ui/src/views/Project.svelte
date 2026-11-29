@@ -174,11 +174,15 @@
           {#if project.issues_url}<button class="btn ghost icon" title="Issues" onclick={() => link(project!.issues_url)}><Bug size={14} /></button>{/if}
           {#if project.wiki_url}<button class="btn ghost icon" title="Wiki" onclick={() => link(project!.wiki_url)}><BookOpen size={14} /></button>{/if}
           {#if project.discord_url}<button class="btn ghost icon" title="Discord" onclick={() => link(project!.discord_url)}><MessageCircle size={14} /></button>{/if}
-          <button
-            class="btn ghost icon"
-            title="Open on Modrinth"
-            onclick={() => link(`https://modrinth.com/${project!.project_type}/${project!.slug}`)}><ExternalLink size={14} /></button
-          >
+          {#if project.web_url}
+            <button class="btn ghost icon" title="Open on Gitea" onclick={() => link(project!.web_url!)}><ExternalLink size={14} /></button>
+          {:else}
+            <button
+              class="btn ghost icon"
+              title="Open on Modrinth"
+              onclick={() => link(`https://modrinth.com/${project!.project_type}/${project!.slug}`)}><ExternalLink size={14} /></button
+            >
+          {/if}
         </div>
       </div>
     </header>

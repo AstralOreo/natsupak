@@ -356,7 +356,7 @@ async fn mods(dl: &Downloader, data: &DataDir, cmd: ModsCmd) -> Result<()> {
                     version_id: None,
                 })
                 .collect();
-            let report = content::install(&mr, data, &t, &reqs, None).await?;
+            let report = content::install(&natsu_mods::Catalog::from(&mr), data, &t, &reqs, None).await?;
             for i in report.installed {
                 let tag = if i.dependency { " (dependency)" } else if i.updated { " (updated)" } else { "" };
                 println!("installed {} {} -> {}{tag}", i.title, i.version_number, i.file);
@@ -366,7 +366,7 @@ async fn mods(dl: &Downloader, data: &DataDir, cmd: ModsCmd) -> Result<()> {
             }
         }
         ModsCmd::List { instance } => {
-            for i in content::scan(&mr, &target(&instance)?).await? {
+            for i in content::scan(&natsu_mods::Catalog::from(&mr), &target(&instance)?).await? {
                 println!(
                     "{:<13} {:<44} {:<10} {}{}",
                     i.folder,
@@ -378,13 +378,13 @@ async fn mods(dl: &Downloader, data: &DataDir, cmd: ModsCmd) -> Result<()> {
             }
         }
         ModsCmd::Updates { instance } => {
-            for u in content::check_updates(&mr, &target(&instance)?).await? {
+            for u in content::check_updates(&natsu_mods::Catalog::from(&mr), &target(&instance)?).await? {
                 println!("{:<30} {} -> {}", u.title, u.current.unwrap_or_default(), u.latest.version_number);
             }
         }
         ModsCmd::Update { instance } => {
             let t = target(&instance)?;
-            let reqs: Vec<Request> = content::check_updates(&mr, &t)
+            let reqs: Vec<Request> = content::check_updates(&natsu_mods::Catalog::from(&mr), &t)
                 .await?
                 .into_iter()
                 .map(|u| Request {
@@ -396,7 +396,7 @@ async fn mods(dl: &Downloader, data: &DataDir, cmd: ModsCmd) -> Result<()> {
                 println!("everything is up to date");
                 return Ok(());
             }
-            let report = content::install(&mr, data, &t, &reqs, None).await?;
+            let report = content::install(&natsu_mods::Catalog::from(&mr), data, &t, &reqs, None).await?;
             for i in report.installed {
                 println!("updated {} to {}", i.title, i.version_number);
             }

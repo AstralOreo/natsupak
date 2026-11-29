@@ -9,6 +9,7 @@
   import type { GameDefaults, GameOptions, ThemeMode } from "../lib/types";
   import Slider from "../components/Slider.svelte";
   import GameSettings from "../components/GameSettings.svelte";
+  import GiteaSettings from "../components/GiteaSettings.svelte";
   import GameOptionsEditor from "../components/GameOptionsEditor.svelte";
   import { fromForm, toForm, type GameForm } from "../lib/gamesettings";
   import { changes, toUi } from "../lib/gameoptions";
@@ -292,6 +293,11 @@
       />
     </div>
     {#if discordError}<p class="err">{discordError}</p>{/if}
+  </section>
+
+  <section>
+    <div class="set-head"><h2>Gitea</h2><span class="hint">Your own mod source, shown like Modrinth.</span></div>
+    <GiteaSettings />
   </section>
 
   <section>

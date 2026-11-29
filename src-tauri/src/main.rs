@@ -4,6 +4,7 @@ mod accounts;
 mod discord;
 mod discord_ipc;
 mod game;
+mod gitea;
 mod icons;
 mod instances;
 mod launch;
@@ -87,6 +88,12 @@ fn main() {
             instances::list_content,
             mods::list_mods,
             mods::set_mod_enabled,
+            gitea::gitea_status,
+            gitea::gitea_save,
+            gitea::gitea_test,
+            gitea::gitea_upload_info,
+            gitea::gitea_upload,
+            modpacks::pack_fetch_manual,
             modrinth::modrinth_search,
             modrinth::modrinth_project,
             modrinth::modrinth_versions,

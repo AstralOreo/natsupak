@@ -271,7 +271,10 @@ export interface SystemTheme {
 export type ProjectType = "mod" | "modpack" | "resourcepack" | "shader" | "datapack" | "plugin" | "other";
 export type SortIndex = "relevance" | "downloads" | "follows" | "newest" | "updated";
 
+export type Source = "modrinth" | "gitea";
+
 export interface SearchQuery {
+  source?: Source;
   query: string;
   project_type: ProjectType | null;
   categories: string[];
@@ -335,6 +338,8 @@ export interface Project {
   updated: string | null;
   published: string | null;
   author: string | null;
+  /** Page for "open in browser" when not on modrinth.com (Gitea). */
+  web_url?: string | null;
 }
 
 export interface VersionFile {
@@ -418,6 +423,19 @@ export interface ImportReport {
   skipped: string[];
   /** CurseForge files whose authors disabled third-party downloads: "name — page URL". */
   unavailable: string[];
+  /** The same files, to pick up from the browser's downloads. */
+  manual: ManualFile[];
+  /** Files CurseForge would not hand out that came from Modrinth instead. */
+  from_modrinth: number;
+}
+
+export interface ManualFile {
+  name: string;
+  title: string;
+  page: string;
+  sha1: string | null;
+  size: number;
+  folder: string;
 }
 
 /** One entry of the game folder in the export tree. */
@@ -448,3 +466,51 @@ export interface PackExport {
   recommendedRam: number | null;
   include: string[];
 }
+
+export interface GiteaStatus {
+  url: string | null;
+  topic: string;
+  owner: string | null;
+  has_token: boolean;
+}
+
+export interface GiteaTest {
+  user: string | null;
+  mods: number;
+}
+
+export interface GiteaUploadInfo {
+  repo: string;
+  title: string;
+  description: string;
+  version: string;
+  loaders: string[];
+  game_versions: string[];
+  owner: string;
+  server: string;
+}
+
+export interface GiteaPublish {
+  repo: string;
+  title: string;
+  description: string;
+  private: boolean;
+  kind: ProjectType;
+  version_number: string;
+  version_type: "release" | "beta" | "alpha";
+  loaders: string[];
+  game_versions: string[];
+  changelog: string;
+  dependencies: { project_id: string; version_id: string | null; dependency_type: string }[];
+}
+
+export interface GiteaPublished {
+  project_id: string;
+  version_id: string;
+  version_number: string;
+  html_url: string;
+  created_repo: boolean;
+}
+
+/** Ids of projects that live on the Gitea source. */
+export const isGitea = (id: string | null | undefined) => !!id && id.startsWith("gitea:");

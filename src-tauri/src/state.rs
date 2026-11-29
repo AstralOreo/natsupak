@@ -56,6 +56,8 @@ pub struct AppState {
     pub pending_login: Mutex<Option<DeviceCode>>,
     pub login_task: Mutex<Option<AbortHandle>>,
     pub discord: crate::discord::Discord,
+    /// The Gitea token from the keyring, once read (`None` = not read yet).
+    pub gitea_token: tokio::sync::Mutex<Option<Option<String>>>,
 }
 
 impl AppState {
@@ -71,6 +73,7 @@ impl AppState {
             next_task: AtomicU64::new(1),
             pending_login: Mutex::default(),
             login_task: Mutex::default(),
+            gitea_token: Default::default(),
         })
     }
 
@@ -109,6 +112,32 @@ impl AppState {
             Some(key) => Ok(natsu_mods::CurseForge::new(self.dl(), key.trim())),
             None => err("CurseForge needs an API key: run `natsu curseforge-key <key>` (it is kept in config.toml)"),
         }
+    }
+
+    /// Modrinth plus the Gitea source when one is configured.
+    pub async fn catalog(&self) -> natsu_mods::Catalog {
+        let modrinth = natsu_mods::Modrinth::new(self.dl());
+        let gitea = match self.config().gitea {
+            Some(src) => Some(natsu_mods::Gitea::new(
+                self.dl(),
+                &src.url,
+                &src.topic,
+                self.gitea_token(&src.url).await,
+            )
+            .with_owner(src.owner)),
+            None => None,
+        };
+        natsu_mods::Catalog::new(modrinth, gitea)
+    }
+
+    /// The keyring token for a Gitea URL (read once, then cached).
+    pub async fn gitea_token(&self, url: &str) -> Option<String> {
+        let mut cached = self.gitea_token.lock().await;
+        if cached.is_none() {
+            let key = crate::gitea::token_key(url);
+            *cached = Some(natsu_auth::tokens::load("gitea", &key).await.ok().flatten());
+        }
+        cached.clone().flatten()
     }
 
     pub fn next_task_id(&self) -> u64 {

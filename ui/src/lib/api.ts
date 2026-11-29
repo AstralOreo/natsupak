@@ -4,6 +4,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   Category,
+  ManualFile,
+  GiteaPublish,
+  GiteaPublished,
+  GiteaStatus,
+  GiteaTest,
+  GiteaUploadInfo,
   ContentUpdate,
   InstallReport,
   InstallRequest,
@@ -83,6 +89,15 @@ export const api = {
   getTheme: () => invoke<{ mode: ThemeMode; system: SystemTheme | null }>("get_theme"),
   setThemeMode: (mode: ThemeMode) => invoke<void>("set_theme_mode", { mode }),
 
+  giteaStatus: () => invoke<GiteaStatus>("gitea_status"),
+  /** token: null keeps the stored one, "" removes it. */
+  giteaSave: (url: string | null, topic: string | null, owner: string | null, token: string | null) =>
+    invoke<GiteaStatus>("gitea_save", { url, topic, owner, token }),
+  giteaTest: () => invoke<GiteaTest>("gitea_test"),
+  giteaUploadInfo: (id: string, file: string) => invoke<GiteaUploadInfo>("gitea_upload_info", { id, file }),
+  giteaUpload: (id: string, file: string, publish: GiteaPublish) =>
+    invoke<GiteaPublished>("gitea_upload", { id, file, publish }),
+
   modrinthSearch: (query: SearchQuery) => invoke<SearchResults>("modrinth_search", { query }),
   modrinthProject: (id: string) => invoke<Project>("modrinth_project", { id }),
   modrinthVersions: (id: string, loaders: string[] = [], gameVersions: string[] = []) =>
@@ -96,6 +111,7 @@ export const api = {
   contentSetPinned: (id: string, folder: string, file: string, pinned: boolean) =>
     invoke<void>("content_set_pinned", { id, folder, file, pinned }),
   packImport: (path: string, name: string | null = null) => invoke<ImportReport>("pack_import", { path, name }),
+  packFetchManual: (id: string, files: ManualFile[]) => invoke<string[]>("pack_fetch_manual", { id, files }),
   packInstall: (versionId: string, title: string) => invoke<ImportReport>("pack_install", { versionId, title }),
   packExportEntries: (id: string, dir: string | null = null) => invoke<ExportEntry[]>("pack_export_entries", { id, dir }),
   packExport: (e: PackExport) => invoke<ExportReport>("pack_export", { ...e }),

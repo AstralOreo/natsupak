@@ -20,7 +20,11 @@ use natsu_core::{
 use natsu_download::{DownloadItem, ProgressFn, sha1_file};
 use serde::{Deserialize, Serialize};
 
-use crate::modrinth::{DependencyType, Modrinth, ProjectType, Version};
+use crate::{
+    catalog::Catalog,
+    gitea::is_gitea_id,
+    modrinth::{DependencyType, ProjectType, Version},
+};
 
 const LOCK_FILE: &str = "content.json";
 const DISABLED: &str = ".disabled";
@@ -205,7 +209,7 @@ fn scan_local(target: &Target, lock: &mut Lock) -> Vec<Installed> {
 
 /// Lists installed content, identifying unknown files on Modrinth by hash
 /// (offline, unknown files simply stay unidentified).
-pub async fn scan(mr: &Modrinth, target: &Target) -> Result<Vec<Installed>> {
+pub async fn scan(mr: &Catalog, target: &Target) -> Result<Vec<Installed>> {
     let t = target.clone();
     let (mut items, mut lock) = tokio::task::spawn_blocking(move || {
         let mut lock = Lock::load(&t.instance_dir);
@@ -268,8 +272,9 @@ pub fn pick_version<'a>(versions: &'a [Version], target: &Target, kind: ProjectT
     versions
         .iter()
         .enumerate()
-        .filter(|(_, v)| v.game_versions.contains(&target.minecraft))
-        .filter(|(_, v)| loaders.is_empty() || loader_rank(v) != usize::MAX)
+        // Gitea releases may not state versions or loaders: accept those.
+        .filter(|(_, v)| v.game_versions.is_empty() || v.game_versions.contains(&target.minecraft))
+        .filter(|(_, v)| loaders.is_empty() || v.loaders.is_empty() || loader_rank(v) != usize::MAX)
         .filter(|(_, v)| v.primary_file().is_some())
         .min_by_key(|(i, v)| (type_rank(v), *i, loader_rank(v)))
         .map(|(_, v)| v)
@@ -336,7 +341,7 @@ pub(crate) fn place(src: &Path, dest: &Path) -> Result<()> {
 /// Already-installed dependencies are kept; a requested project that is
 /// installed in another version is replaced, keeping its enabled state.
 pub async fn install(
-    mr: &Modrinth,
+    mr: &Catalog,
     data: &DataDir,
     target: &Target,
     requests: &[Request],
@@ -448,17 +453,33 @@ pub async fn install(
         plan.push((version, kind, dependency));
     }
 
-    // Download into the shared cache, then place into the instance.
+    // Download into the shared cache, then place into the instance. Files
+    // without a known SHA-1 (Gitea releases made by hand) go to a temporary
+    // name first and are moved into the cache once hashed.
+    let unhashed = |i: usize, f: &crate::modrinth::VersionFile| {
+        data.cache().join("content").join("incoming").join(format!("{i}-{}", f.filename))
+    };
     let items: Vec<DownloadItem> = plan
         .iter()
-        .filter_map(|(v, _, _)| v.primary_file())
-        .map(|f| {
-            DownloadItem::new(&f.url, cache_path(data, &f.hashes.sha1))
-                .sha1(Some(f.hashes.sha1.clone()))
+        .enumerate()
+        .filter_map(|(i, (v, _, _))| Some((i, v.primary_file()?)))
+        .map(|(i, f)| {
+            let dest = if f.hashes.sha1.is_empty() { unhashed(i, f) } else { cache_path(data, &f.hashes.sha1) };
+            DownloadItem::new(&f.url, dest)
+                .sha1(Some(f.hashes.sha1.clone()).filter(|h| !h.is_empty()))
                 .size((f.size > 0).then_some(f.size))
+                .auth(mr.auth_for(&f.url))
         })
         .collect();
     mr.downloader().download_all(items, progress).await?;
+    for (i, (v, _, _)) in plan.iter_mut().enumerate() {
+        let idx = v.files.iter().position(|f| f.primary).unwrap_or(0);
+        if let Some(f) = v.files.get_mut(idx)
+            && f.hashes.sha1.is_empty()
+        {
+            f.hashes.sha1 = hash_into_cache(data, &unhashed(i, f))?;
+        }
+    }
 
     let titles: HashMap<String, String> = mr
         .projects(&plan.iter().map(|(v, _, _)| v.project_id.clone()).collect::<Vec<_>>())
@@ -522,6 +543,45 @@ pub async fn install(
     Ok(report)
 }
 
+/// Hashes a downloaded file and moves it to its place in the cache.
+fn hash_into_cache(data: &DataDir, tmp: &Path) -> Result<String> {
+    let sha1 = sha1_file(tmp)?;
+    let dest = cache_path(data, &sha1);
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
+    }
+    std::fs::rename(tmp, &dest).map_err(|e| io(&dest, e))?;
+    Ok(sha1)
+}
+
+/// Records where an installed file comes from (after uploading it).
+pub fn set_source(
+    target: &Target,
+    folder: &str,
+    file: &str,
+    project_id: &str,
+    version_id: &str,
+    version_number: &str,
+) -> Result<()> {
+    folder_ok(folder)?;
+    check_file_name(file)?;
+    let path = target.game_dir.join(folder).join(file);
+    let meta = std::fs::metadata(&path).map_err(|e| io(&path, e))?;
+    let mut lock = Lock::load(&target.instance_dir);
+    let key = format!("{folder}/{}", base_name(file));
+    let entry = lock.files.entry(key).or_default();
+    if entry.sha1.is_empty() || entry.size != meta.len() || entry.mtime != mtime_ms(&meta) {
+        entry.sha1 = sha1_file(&path)?;
+        entry.size = meta.len();
+        entry.mtime = mtime_ms(&meta);
+    }
+    entry.project_id = Some(project_id.to_owned());
+    entry.version_id = Some(version_id.to_owned());
+    entry.version_number = Some(version_number.to_owned());
+    entry.identified = true;
+    lock.save(&target.instance_dir)
+}
+
 // ---------------------------------------------------------------------------
 // Updates, pins, removal
 
@@ -537,20 +597,33 @@ pub struct Update {
 }
 
 /// Newer compatible versions for every identified, unpinned file.
-pub async fn check_updates(mr: &Modrinth, target: &Target) -> Result<Vec<Update>> {
-    let installed = scan(mr, target).await?;
+pub async fn check_updates(cat: &Catalog, target: &Target) -> Result<Vec<Update>> {
+    let installed = scan(cat, target).await?;
+    let mr = &cat.modrinth;
     let mut updates = Vec::new();
     for (_, kind) in FOLDERS {
-        let files: Vec<&Installed> = installed
+        let (gitea, files): (Vec<&Installed>, Vec<&Installed>) = installed
             .iter()
             .filter(|i| i.kind == kind && i.project_id.is_some() && !i.pinned)
-            .collect();
-        if files.is_empty() || (kind == ProjectType::Mod && target.loader.is_none()) {
+            .partition(|i| i.project_id.as_deref().is_some_and(is_gitea_id));
+        if kind == ProjectType::Mod && target.loader.is_none() {
+            continue;
+        }
+        let loaders = target.loaders_for(kind);
+        let mc = [target.minecraft.clone()];
+        if cat.gitea.is_some() {
+            for i in gitea {
+                let pid = i.project_id.as_deref().unwrap_or_default();
+                let Ok(versions) = cat.versions(pid, &loaders, &mc).await else { continue };
+                if let Some(v) = gitea_update(&versions, i, target, kind) {
+                    updates.push((i.clone(), v.clone()));
+                }
+            }
+        }
+        if files.is_empty() {
             continue;
         }
         let hashes: Vec<String> = files.iter().map(|i| i.sha1.clone()).collect();
-        let loaders = target.loaders_for(kind);
-        let mc = [target.minecraft.clone()];
         let latest = mr.latest_by_hash(&hashes, &loaders, &mc).await?;
         // The update endpoint ignores release channels; never move a file to
         // a less stable channel than the one it is on.
@@ -578,7 +651,7 @@ pub async fn check_updates(mr: &Modrinth, target: &Target) -> Result<Vec<Update>
         }
     }
     let ids: Vec<String> = updates.iter().filter_map(|(i, _)| i.project_id.clone()).collect();
-    let projects: HashMap<String, (String, Option<String>)> = mr
+    let projects: HashMap<String, (String, Option<String>)> = cat
         .projects(&ids)
         .await
         .map(|ps| ps.into_iter().map(|p| (p.id, (p.title, p.icon_url))).collect())
@@ -599,6 +672,24 @@ pub async fn check_updates(mr: &Modrinth, target: &Target) -> Result<Vec<Update>
             }
         })
         .collect())
+}
+
+/// The newest compatible Gitea version that is no less stable than the
+/// installed one, if it differs from what is installed.
+fn gitea_update<'a>(versions: &'a [Version], i: &Installed, target: &Target, kind: ProjectType) -> Option<&'a Version> {
+    let current_rank = versions
+        .iter()
+        .find(|v| i.version_id.as_deref() == Some(v.id.as_str()))
+        .map(type_rank)
+        .unwrap_or(0);
+    let loaders = target.loaders_for(kind);
+    let v = versions
+        .iter()
+        .filter(|v| type_rank(v) <= current_rank && v.primary_file().is_some())
+        .filter(|v| v.game_versions.is_empty() || v.game_versions.contains(&target.minecraft))
+        .find(|v| loaders.is_empty() || v.loaders.is_empty() || v.loaders.iter().any(|l| loaders.contains(l)))?;
+    let same_file = v.primary_file().is_some_and(|f| !f.hashes.sha1.is_empty() && f.hashes.sha1 == i.sha1);
+    (i.version_id.as_deref() != Some(v.id.as_str()) && !same_file).then_some(v)
 }
 
 fn check_file_name(file: &str) -> Result<()> {

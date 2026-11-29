@@ -94,6 +94,18 @@ pub struct DownloadItem {
     pub sha1: Option<String>,
     pub size: Option<u64>,
     pub executable: bool,
+    /// `Authorization` header value (private Gitea assets). Never printed.
+    pub auth: Option<Secret>,
+}
+
+/// A string kept out of `Debug` output.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(…)")
+    }
 }
 
 impl DownloadItem {
@@ -104,7 +116,13 @@ impl DownloadItem {
             sha1: None,
             size: None,
             executable: false,
+            auth: None,
         }
+    }
+
+    pub fn auth(mut self, auth: Option<String>) -> Self {
+        self.auth = auth.map(Secret);
+        self
     }
 
     pub fn sha1(mut self, sha1: Option<String>) -> Self {
@@ -342,9 +360,11 @@ impl Downloader {
                 .map_err(|e| Error::io(parent, e))?;
         }
         let part = part_path(&item.dest);
-        let resp = self
-            .client
-            .get(&item.url)
+        let mut req = self.client.get(&item.url);
+        if let Some(Secret(auth)) = &item.auth {
+            req = req.header(reqwest::header::AUTHORIZATION, auth);
+        }
+        let resp = req
             .send()
             .await
             .and_then(|r| r.error_for_status())

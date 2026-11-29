@@ -6,10 +6,11 @@ use std::path::PathBuf;
 
 use natsu_core::instance::Instance;
 use natsu_mods::{
-    Modrinth,
-    content::FOLDERS,
+    Modrinth, Target,
+    content::{self, FOLDERS},
     curseforge::{self, PackKind},
-    mrpack::{self, ExportOptions, ExportReport, ImportReport},
+    modrinth::{ProjectType, SearchQuery},
+    mrpack::{self, ExportOptions, ExportReport, ImportReport, ManualFile},
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -40,21 +41,221 @@ pub async fn pack_import(
             .map_err(|e| crate::state::CmdError(e.to_string()))??
     };
     // The instance id is only known once the pack has been read.
-    match kind {
+    let report = match kind {
         PackKind::Modrinth => {
+            let (mr, data, path) = (mr.clone(), data.clone(), path.clone());
             run_task(&app, &state, String::new(), title, "modpack", move |progress| async move {
                 mrpack::import(&mr, &data, &path, name.as_deref(), None, Some(progress)).await
             })
-            .await
+            .await?
         }
         PackKind::CurseForge => {
             let cf = state.curseforge()?;
+            let (mr, data, path) = (mr.clone(), data.clone(), path.clone());
             run_task(&app, &state, String::new(), title, "modpack", move |progress| async move {
                 curseforge::import(&cf, &mr, &data, &path, name.as_deref(), Some(progress)).await
             })
-            .await
+            .await?
+        }
+    };
+    // Best effort: the pack works without an icon.
+    if let Ok(mut inst) = Instance::load(&data, &report.instance_id) {
+        let url = import_icon_url(&state, &mr, &mut inst, &path, kind).await;
+        let stem = inst.id.clone();
+        if let Some(url) = url
+            && let Ok(bytes) = mr.downloader().get_bytes(&url).await
+            && let Err(e) = crate::icons::set_icon_from_bytes(&data, &mut inst, &bytes, &stem)
+        {
+            eprintln!("natsupak: could not set the pack icon: {}", e.0);
         }
     }
+    Ok(report)
+}
+
+/// Where an imported pack file's icon is: Modrinth knows `.mrpack` files by
+/// SHA-1 (and then the pack is linked to its project), CurseForge knows its
+/// zips by fingerprint; otherwise a Modrinth modpack with the same name.
+async fn import_icon_url(
+    state: &AppState,
+    mr: &Modrinth,
+    inst: &mut Instance,
+    path: &std::path::Path,
+    kind: PackKind,
+) -> Option<String> {
+    match kind {
+        PackKind::Modrinth => {
+            let p = path.to_owned();
+            let sha1 = tokio::task::spawn_blocking(move || natsu_download::sha1_file(&p)).await.ok()?.ok()?;
+            if let Some(v) = mr.versions_by_hash(std::slice::from_ref(&sha1)).await.ok()?.remove(&sha1)
+                && let Ok(project) = mr.project(&v.project_id).await
+            {
+                if let Some(src) = inst.config.source.as_mut()
+                    && src.project_id.is_none()
+                {
+                    src.project_id = Some(project.id.clone());
+                    src.version_id = Some(v.id.clone());
+                    let _ = inst.save();
+                }
+                if project.icon_url.is_some() {
+                    return project.icon_url;
+                }
+            }
+        }
+        PackKind::CurseForge => {
+            if let Ok(cf) = state.curseforge()
+                && let Some(url) = curseforge::pack_logo(&cf, path).await
+            {
+                return Some(url);
+            }
+        }
+    }
+    let name = inst.config.source.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| inst.config.name.clone());
+    let q = SearchQuery {
+        query: name.clone(),
+        project_type: Some(ProjectType::Modpack),
+        limit: 5,
+        ..Default::default()
+    };
+    mr.search(&q)
+        .await
+        .ok()?
+        .hits
+        .into_iter()
+        .find(|h| h.title.trim().eq_ignore_ascii_case(name.trim()))
+        .and_then(|h| h.icon_url)
+}
+
+/// The browser's download folder (`XDG_DOWNLOAD_DIR`, else ~/Downloads).
+fn download_dir() -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    if let Ok(text) = std::fs::read_to_string(config.join("user-dirs.dirs"))
+        && let Some(v) = text.lines().find_map(|l| l.trim().strip_prefix("XDG_DOWNLOAD_DIR="))
+    {
+        let v = v.trim().trim_matches('"');
+        let v = v.replace("$HOME", &home.to_string_lossy());
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    home.join("Downloads")
+}
+
+/// How long the downloads folder is watched.
+const WATCH_FOR: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// Waits for files the user downloads in the browser and moves each into the
+/// instance once it is complete (matched by name or size, checked by SHA-1).
+/// Shows in Downloads and can be cancelled there. Returns the names placed.
+#[tauri::command]
+pub async fn pack_fetch_manual(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    files: Vec<ManualFile>,
+) -> CmdResult<Vec<String>> {
+    let inst = Instance::load(&state.data()?, &id)?;
+    for f in &files {
+        if f.name.is_empty() || f.name.starts_with('.') || f.name.contains(['/', '\\']) {
+            return err(format!("not a file name: {}", f.name));
+        }
+        if !FOLDERS.iter().any(|(d, _)| *d == f.folder) {
+            return err(format!("not a content folder: {}", f.folder));
+        }
+    }
+    let game_dir = inst.game_dir();
+    let target = Target::of(&inst);
+    let title = format!(
+        "Waiting for {} file{} from your browser",
+        files.len(),
+        if files.len() == 1 { "" } else { "s" }
+    );
+    let emit_app = app.clone();
+    let instance_id = id.clone();
+    run_task(&app, &state, id, title, "manual", move |progress| async move {
+        let dir = download_dir();
+        let total = files.len();
+        let mut placed: Vec<String> = Vec::new();
+        // (path, size, mtime) → SHA-1, so a file is hashed once.
+        let mut hashed: std::collections::HashMap<(PathBuf, u64, std::time::SystemTime), String> = Default::default();
+        let started = std::time::Instant::now();
+        while placed.len() < total && started.elapsed() < WATCH_FOR {
+            progress(natsu_download::Progress {
+                total_files: total,
+                done_files: placed.len(),
+                ..Default::default()
+            });
+            let entries: Vec<_> = std::fs::read_dir(&dir)
+                .map(|rd| rd.filter_map(|e| e.ok()).collect())
+                .unwrap_or_default();
+            for e in entries {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if [".part", ".crdownload", ".tmp", ".download"].iter().any(|x| name.ends_with(x)) {
+                    continue;
+                }
+                let Ok(meta) = e.metadata() else { continue };
+                if !meta.is_file() {
+                    continue;
+                }
+                let path = e.path();
+                for f in files.iter().filter(|f| !placed.contains(&f.name)) {
+                    let by_name = name == f.name;
+                    let by_size = f.size > 0 && meta.len() == f.size;
+                    if !by_name && !by_size {
+                        continue;
+                    }
+                    if f.size > 0 && meta.len() != f.size {
+                        continue; // still being written, or another file
+                    }
+                    if let Some(want) = &f.sha1 {
+                        let key = (path.clone(), meta.len(), meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+                        let sha = match hashed.get(&key) {
+                            Some(s) => s.clone(),
+                            None => match natsu_download::sha1_file(&path) {
+                                Ok(s) => {
+                                    hashed.insert(key, s.clone());
+                                    s
+                                }
+                                Err(_) => continue,
+                            },
+                        };
+                        if !sha.eq_ignore_ascii_case(want) {
+                            continue;
+                        }
+                    } else if !by_name {
+                        continue;
+                    }
+                    let dest_dir = game_dir.join(&f.folder);
+                    let _ = std::fs::create_dir_all(&dest_dir);
+                    let dest = dest_dir.join(&f.name);
+                    let moved = std::fs::rename(&path, &dest)
+                        .or_else(|_| std::fs::copy(&path, &dest).and_then(|_| std::fs::remove_file(&path)));
+                    if moved.is_ok() {
+                        placed.push(f.name.clone());
+                        let _ = tauri::Emitter::emit(
+                            &emit_app,
+                            "manual:found",
+                            serde_json::json!({ "instance_id": instance_id, "name": f.name }),
+                        );
+                    }
+                    break;
+                }
+            }
+            if placed.len() < total {
+                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+            }
+        }
+        progress(natsu_download::Progress {
+            total_files: total,
+            done_files: placed.len(),
+            ..Default::default()
+        });
+        let _ = content::scan(&natsu_mods::Catalog::from(Modrinth::new(natsu_download::Downloader::new(4)?)), &target).await;
+        Ok(placed)
+    })
+    .await
 }
 
 /// Creates an instance from a modpack version on Modrinth.

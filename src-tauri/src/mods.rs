@@ -233,6 +233,33 @@ fn entry_text<R: Read + Seek>(jar: &mut Jar<R>, name: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&b).into_owned())
 }
 
+/// What the Gitea upload needs from a jar.
+pub(crate) struct JarInfo {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub description: Option<String>,
+    pub loader: Option<&'static str>,
+    /// The icon as PNG (at most 64×64).
+    pub icon_png: Option<Vec<u8>>,
+}
+
+pub(crate) fn jar_info(path: &Path) -> Option<JarInfo> {
+    let (m, icon) = read_jar(path)?;
+    let icon_png = icon.and_then(|url| {
+        let b64 = url.strip_prefix("data:image/png;base64,")?;
+        base64::engine::general_purpose::STANDARD.decode(b64).ok()
+    });
+    Some(JarInfo {
+        id: m.id,
+        name: m.name,
+        version: m.version,
+        description: m.description,
+        loader: m.loader,
+        icon_png,
+    })
+}
+
 fn read_jar(path: &Path) -> Option<(Meta, Option<String>)> {
     let mut jar = zip::ZipArchive::new(File::open(path).ok()?).ok()?;
     if let Some(found) = read_archive(&mut jar) {

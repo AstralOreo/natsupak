@@ -9,6 +9,7 @@ import type {
   GameStateEvent,
   Instance,
   LogEntry,
+  ManualFile,
   TaskDone,
   TaskProgress,
 } from "./types";
@@ -73,6 +74,8 @@ class AppStore {
   instanceMenu = $state<{ x: number; y: number; inst: Instance } | null>(null);
   /** An instance waiting for the delete confirmation dialog. */
   deleteRequest = $state<{ inst: Instance; resolve: (ok: boolean) => void } | null>(null);
+  /** Files of an imported pack the user downloads in the browser (ManualDownloads). */
+  manualFetch = $state<{ instanceId: string; name: string; files: ManualFile[] } | null>(null);
 
   activeAccount = $derived(this.accounts.accounts.find((a) => a.uuid === this.accounts.active) ?? null);
   activeTasks = $derived(this.tasks.filter((t) => !t.finished));

@@ -3,11 +3,15 @@
 //! shared content-addressed cache, update checks, pins and removal; `.mrpack`
 //! modpack import and export (M5).
 
+pub mod catalog;
 pub mod content;
 pub mod curseforge;
+pub mod gitea;
 pub mod modrinth;
 pub mod mrpack;
 
 pub use content::{InstallReport, Installed, Request, Target, Update};
+pub use catalog::Catalog;
 pub use curseforge::CurseForge;
+pub use gitea::Gitea;
 pub use modrinth::Modrinth;

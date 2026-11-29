@@ -36,8 +36,14 @@ export async function importModpack() {
     const r = await api.packImport(path);
     await app.refreshInstances();
     app.info(`Imported ${r.name}`, { label: "Open", run: () => app.openInstance(r.instance_id) });
-    if (r.unavailable.length > 0) {
-      // CurseForge would not hand these out: the user downloads them by hand into mods/.
+    if (r.from_modrinth > 0) {
+      app.info(`${r.from_modrinth} file(s) CurseForge does not hand out came from Modrinth instead`);
+    }
+    if (r.manual.length > 0) {
+      // CurseForge would not hand these out: the user clicks Download on each
+      // page and the launcher picks the files up from the downloads folder.
+      app.manualFetch = { instanceId: r.instance_id, name: r.name, files: r.manual };
+    } else if (r.unavailable.length > 0) {
       app.error(
         `${r.unavailable.length} file(s) must be downloaded by hand into the instance's mods folder:\n` +
           r.unavailable.join("\n"),

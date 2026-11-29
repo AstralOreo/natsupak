@@ -1,6 +1,7 @@
 <script lang="ts">
   import Rail from "./components/Rail.svelte";
   import DeleteDialog from "./components/DeleteDialog.svelte";
+  import ManualDownloads from "./components/ManualDownloads.svelte";
   import InstanceContextMenu from "./components/InstanceContextMenu.svelte";
   import Toasts from "./components/Toasts.svelte";
   import { api } from "./lib/api";
@@ -55,6 +56,7 @@
 {/if}
 <InstanceContextMenu />
 <DeleteDialog />
+<ManualDownloads />
 <Toasts />
 
 <style>

@@ -27,8 +27,9 @@ use serde::{Deserialize, Serialize};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::{
+    catalog::Catalog,
     Modrinth, Target, content,
-    mrpack::{self, ExportReport, ImportReport},
+    mrpack::{self, ExportReport, ImportReport, ManualFile},
 };
 
 const API: &str = "https://api.curseforge.com";
@@ -81,6 +82,17 @@ pub struct CfMod {
     pub name: String,
     #[serde(default)]
     pub links: CfLinks,
+    #[serde(default)]
+    pub logo: Option<CfLogo>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CfLogo {
+    #[serde(default)]
+    pub thumbnail_url: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -428,15 +440,17 @@ pub async fn import(
     }
     inst.save()?;
     match fill(cf, mr, &inst, pack, &manifest, progress).await {
-        Ok((downloaded, overrides, unavailable)) => Ok(ImportReport {
+        Ok(f) => Ok(ImportReport {
             instance_id: inst.id,
             name: inst.config.name,
             minecraft,
             loader,
-            downloaded,
-            overrides,
+            downloaded: f.downloaded,
+            overrides: f.overrides,
             skipped: Vec::new(),
-            unavailable,
+            unavailable: f.unavailable,
+            manual: f.manual,
+            from_modrinth: f.from_modrinth,
         }),
         Err(e) => {
             let _ = std::fs::remove_dir_all(&inst.dir);
@@ -452,7 +466,7 @@ async fn fill(
     pack: &Path,
     manifest: &Manifest,
     progress: Option<ProgressFn>,
-) -> Result<(usize, usize, Vec<String>)> {
+) -> Result<Filled> {
     let game_dir = inst.game_dir();
     let mods_dir = game_dir.join("mods");
     std::fs::create_dir_all(&mods_dir).map_err(|e| io(&mods_dir, e))?;
@@ -461,8 +475,9 @@ async fn fill(
     let found: HashMap<u64, CfFile> = cf.files(&ids).await?.into_iter().map(|f| (f.id, f)).collect();
 
     let mut items = Vec::new();
-    // (project id, file name if known) of files we cannot fetch.
-    let mut missing: Vec<(u64, Option<String>)> = Vec::new();
+    // Files CurseForge will not hand out (the author disabled third-party
+    // downloads): (project id, file if known).
+    let mut missing: Vec<(u64, Option<&CfFile>)> = Vec::new();
     for mf in &manifest.files {
         match found.get(&mf.file_id) {
             Some(f) => match f.download_url.as_deref().filter(|u| u.starts_with("https://")) {
@@ -471,11 +486,35 @@ async fn fill(
                         .sha1(f.sha1().map(str::to_owned))
                         .size((f.file_length > 0).then_some(f.file_length)),
                 ),
-                _ => missing.push((mf.project_id, Some(f.file_name.clone()))),
+                _ => missing.push((mf.project_id, Some(f))),
             },
             None => missing.push((mf.project_id, None)),
         }
     }
+    // The very same file (same SHA-1) is often on Modrinth too, which does
+    // allow downloads: take it from there.
+    let sha1s: Vec<String> = missing.iter().filter_map(|(_, f)| (*f)?.sha1().map(str::to_owned)).collect();
+    let on_modrinth = mr.versions_by_hash(&sha1s).await.unwrap_or_default();
+    let mut from_modrinth = 0;
+    missing.retain(|(_, f)| {
+        let Some(f) = f else { return true };
+        let Some(sha1) = f.sha1() else { return true };
+        let file = on_modrinth
+            .get(sha1)
+            .and_then(|v| v.files.iter().find(|x| x.hashes.sha1.eq_ignore_ascii_case(sha1)));
+        match file {
+            Some(x) if x.url.starts_with("https://") && safe_file_name(&f.file_name) => {
+                items.push(
+                    DownloadItem::new(&x.url, mods_dir.join(&f.file_name))
+                        .sha1(Some(sha1.to_owned()))
+                        .size((x.size > 0).then_some(x.size)),
+                );
+                from_modrinth += 1;
+                false
+            }
+            _ => true,
+        }
+    });
     let downloaded = items.len();
     cf.downloader().download_all(items, progress).await?;
 
@@ -488,6 +527,7 @@ async fn fill(
 
     // Tell the user where to get the files CurseForge would not hand out.
     let mut unavailable = Vec::new();
+    let mut manual = Vec::new();
     if !missing.is_empty() {
         let mut pids: Vec<u64> = missing.iter().map(|(p, _)| *p).collect();
         pids.sort_unstable();
@@ -496,17 +536,57 @@ async fn fill(
             cf.mods(&pids).await.unwrap_or_default().into_iter().map(|m| (m.id, m)).collect();
         for (pid, file) in missing {
             let p = projects.get(&pid);
-            let title = file.or_else(|| p.map(|p| p.name.clone())).unwrap_or_else(|| format!("project {pid}"));
+            let title = file
+                .map(|f| f.file_name.clone())
+                .or_else(|| p.map(|p| p.name.clone()))
+                .unwrap_or_else(|| format!("project {pid}"));
             let page = p
                 .and_then(|p| p.links.website_url.clone())
                 .unwrap_or_else(|| format!("https://www.curseforge.com/projects/{pid}"));
             unavailable.push(format!("{title} — {page}"));
+            if let Some(f) = file.filter(|f| safe_file_name(&f.file_name)) {
+                // The file's own download page, so one click fetches it.
+                let page = format!("{}/download/{}", page.trim_end_matches('/'), f.id);
+                manual.push(ManualFile {
+                    name: f.file_name.clone(),
+                    title: p.map(|p| p.name.clone()).unwrap_or_else(|| f.file_name.clone()),
+                    page,
+                    sha1: f.sha1().map(str::to_ascii_lowercase),
+                    size: f.file_length,
+                    folder: "mods".into(),
+                });
+            }
         }
     }
 
     // Records hashes of the new files (best effort offline).
-    let _ = content::scan(mr, &Target::of(inst)).await;
-    Ok((downloaded, overrides, unavailable))
+    let _ = content::scan(&Catalog::from(mr), &Target::of(inst)).await;
+    Ok(Filled {
+        downloaded,
+        overrides,
+        unavailable,
+        manual,
+        from_modrinth,
+    })
+}
+
+struct Filled {
+    downloaded: usize,
+    overrides: usize,
+    unavailable: Vec<String>,
+    manual: Vec<ManualFile>,
+    from_modrinth: usize,
+}
+
+/// The pack's CurseForge logo, found by the pack file's fingerprint (works
+/// for zips downloaded from CurseForge, not for re-exports).
+pub async fn pack_logo(cf: &CurseForge, pack: &Path) -> Option<String> {
+    let bytes = tokio::fs::read(pack).await.ok()?;
+    let print = tokio::task::spawn_blocking(move || fingerprint(&bytes)).await.ok()?;
+    let (mod_id, _) = *cf.match_fingerprints(&[print]).await.ok()?.get(&print)?;
+    let m = cf.mods(&[mod_id]).await.ok()?.into_iter().next()?;
+    let logo = m.logo?;
+    logo.url.or(logo.thumbnail_url).filter(|u| u.starts_with("https://"))
 }
 
 /// A plain file name (no folders, no dot-files).
