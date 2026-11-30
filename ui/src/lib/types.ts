@@ -275,7 +275,7 @@ export interface SystemTheme {
 export type ProjectType = "mod" | "modpack" | "resourcepack" | "shader" | "datapack" | "plugin" | "other";
 export type SortIndex = "relevance" | "downloads" | "follows" | "newest" | "updated";
 
-export type Source = "modrinth" | "gitea";
+export type Source = "modrinth" | "curseforge" | "gitea";
 
 export interface SearchQuery {
   source?: Source;
@@ -373,6 +373,8 @@ export interface Category {
   name: string;
   project_type: string;
   header: string;
+  /** Display name when `name` is an id (CurseForge). */
+  label?: string;
 }
 
 export interface InstalledContent {
@@ -478,6 +480,10 @@ export interface PackExport {
   include: string[];
 }
 
+export interface CurseForgeStatus {
+  has_key: boolean;
+}
+
 export interface GiteaStatus {
   url: string | null;
   topic: string;
@@ -525,3 +531,4 @@ export interface GiteaPublished {
 
 /** Ids of projects that live on the Gitea source. */
 export const isGitea = (id: string | null | undefined) => !!id && id.startsWith("gitea:");
+export const isCurseForge = (id: string | null | undefined) => !!id && id.startsWith("curseforge:");

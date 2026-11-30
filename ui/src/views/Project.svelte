@@ -20,7 +20,7 @@
   import { installModpack } from "../lib/actions";
   import { presence } from "../lib/presence.svelte";
   import { app } from "../lib/store.svelte";
-  import type { ModrinthVersion, Project } from "../lib/types";
+  import { isCurseForge, isGitea, type ModrinthVersion, type Project } from "../lib/types";
 
   type Tab = "description" | "versions" | "changelog" | "gallery";
 
@@ -110,6 +110,25 @@
   }
 
   const pretty = (s: string) => s.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
+  let siteName = $derived(isCurseForge(project?.id) ? "CurseForge" : isGitea(project?.id) ? "Gitea" : "Modrinth");
+
+  // CurseForge lists versions without changelogs: fetch the ones the
+  // Changelog tab shows, once each.
+  let asked = new Set<string>();
+  $effect(() => {
+    if (tab !== "changelog" || !isCurseForge(project?.id)) return;
+    for (const v of shownVersions.slice(0, 10)) {
+      if (v.changelog != null || asked.has(v.id)) continue;
+      asked.add(v.id);
+      api
+        .modrinthVersion(v.id)
+        .then((full) => {
+          versions = (versions ?? []).map((x) => (x.id === v.id ? { ...x, changelog: full.changelog ?? "" } : x));
+        })
+        .catch(() => {});
+    }
+  });
 </script>
 
 <div class="page">
@@ -175,7 +194,7 @@
           {#if project.wiki_url}<button class="btn ghost icon" title="Wiki" onclick={() => link(project!.wiki_url)}><BookOpen size={14} /></button>{/if}
           {#if project.discord_url}<button class="btn ghost icon" title="Discord" onclick={() => link(project!.discord_url)}><MessageCircle size={14} /></button>{/if}
           {#if project.web_url}
-            <button class="btn ghost icon" title="Open on Gitea" onclick={() => link(project!.web_url!)}><ExternalLink size={14} /></button>
+            <button class="btn ghost icon" title="Open on {siteName}" onclick={() => link(project!.web_url!)}><ExternalLink size={14} /></button>
           {:else}
             <button
               class="btn ghost icon"
@@ -253,14 +272,14 @@
           </div>
         {:else}
           <div class="changes">
-            {#each shownVersions.slice(0, 30) as v (v.id)}
+            {#each shownVersions.slice(0, isCurseForge(project.id) ? 10 : 30) as v (v.id)}
               <article>
                 <h3>
                   {v.name || v.version_number}
                   <span class="vtype {v.version_type}">{v.version_type}</span>
                   <span class="faint small">{agoIso(v.date_published)}</span>
                 </h3>
-                {#if v.changelog?.trim()}<Markdown text={v.changelog} />{:else}<p class="faint">No changelog.</p>{/if}
+                {#if v.changelog?.trim()}<Markdown text={v.changelog} />{:else if v.changelog == null && isCurseForge(v.id)}<p class="faint">Loading…</p>{:else}<p class="faint">No changelog.</p>{/if}
               </article>
             {/each}
           </div>

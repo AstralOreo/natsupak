@@ -1,6 +1,7 @@
 //! Natsupak desktop app: thin Tauri commands over natsu-core/natsu-auth.
 
 mod accounts;
+mod curseforge;
 mod discord;
 mod discord_ipc;
 mod game;
@@ -91,6 +92,9 @@ fn main() {
             gitea::gitea_status,
             gitea::gitea_save,
             gitea::gitea_test,
+            curseforge::curseforge_status,
+            curseforge::curseforge_save,
+            curseforge::curseforge_test,
             gitea::gitea_upload_info,
             gitea::gitea_upload,
             modpacks::pack_fetch_manual,
@@ -98,6 +102,7 @@ fn main() {
             modrinth::modrinth_project,
             modrinth::modrinth_versions,
             modrinth::modrinth_categories,
+            modrinth::modrinth_version,
             modrinth::content_list,
             modrinth::content_updates,
             modrinth::content_install,

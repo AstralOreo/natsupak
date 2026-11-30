@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use natsu_core::instance::Instance;
 use natsu_mods::{
     Modrinth, Target,
+    cfbrowse::is_curseforge_id,
     content::{self, FOLDERS},
     curseforge::{self, PackKind},
     modrinth::{ProjectType, SearchQuery},
@@ -258,7 +259,7 @@ pub async fn pack_fetch_manual(
     .await
 }
 
-/// Creates an instance from a modpack version on Modrinth.
+/// Creates an instance from a modpack version on Modrinth or CurseForge.
 #[tauri::command]
 pub async fn pack_install(
     app: AppHandle,
@@ -268,6 +269,9 @@ pub async fn pack_install(
 ) -> CmdResult<ImportReport> {
     let data = state.data()?;
     let mr = Modrinth::new(state.dl());
+    if is_curseforge_id(&version_id) {
+        return curseforge_pack_install(&app, &state, &data, &mr, &version_id, title).await;
+    }
     let report = run_task(&app, &state, String::new(), format!("Installing {title}"), "modpack", {
         let (mr, data) = (mr.clone(), data.clone());
         move |progress| async move { mrpack::install_version(&mr, &data, &version_id, Some(&title), Some(progress)).await }
@@ -284,6 +288,63 @@ pub async fn pack_install(
         && let Err(e) = crate::icons::set_icon_from_bytes(&data, &mut inst, &bytes, &project.slug)
     {
         eprintln!("natsupak: could not set the pack icon: {}", e.0);
+    }
+    Ok(report)
+}
+
+/// A CurseForge modpack version: downloads its zip into the content cache,
+/// imports it like a pack file, and links the instance to the project.
+async fn curseforge_pack_install(
+    app: &AppHandle,
+    state: &AppState,
+    data: &natsu_core::paths::DataDir,
+    mr: &Modrinth,
+    version_id: &str,
+    title: String,
+) -> CmdResult<ImportReport> {
+    let cat = state.catalog().await;
+    let cf = cat.curseforge()?.clone();
+    let mut version = cat.version(version_id).await?;
+    cat.fill_blocked_url(&mut version).await?;
+    let file = version
+        .primary_file()
+        .filter(|f| f.filename.ends_with(".zip"))
+        .cloned()
+        .ok_or_else(|| crate::state::CmdError("This version has no modpack .zip".into()))?;
+    let report = run_task(app, state, String::new(), format!("Installing {title}"), "modpack", {
+        let (cf, mr, data) = (cf.clone(), mr.clone(), data.clone());
+        move |progress| async move {
+            let dest = if file.hashes.sha1.is_empty() {
+                data.cache().join("content").join("incoming").join(&file.filename)
+            } else {
+                content::cache_path(&data, &file.hashes.sha1)
+            };
+            mr.downloader()
+                .download(
+                    natsu_download::DownloadItem::new(&file.url, &dest)
+                        .sha1(Some(file.hashes.sha1.clone()).filter(|h| !h.is_empty()))
+                        .size((file.size > 0).then_some(file.size)),
+                )
+                .await?;
+            curseforge::import(&cf, &mr, &data, &dest, Some(&title), Some(progress)).await
+        }
+    })
+    .await?;
+    // Link the instance to its CurseForge project and set the pack's logo.
+    // Best effort: the pack works without either.
+    if let Ok(mut inst) = Instance::load(data, &report.instance_id) {
+        if let Some(src) = inst.config.source.as_mut() {
+            src.project_id = Some(version.project_id.clone());
+            src.version_id = Some(version.id.clone());
+            let _ = inst.save();
+        }
+        if let Ok(project) = cat.project(&version.project_id).await
+            && let Some(url) = project.icon_url
+            && let Ok(bytes) = mr.downloader().get_bytes(&url).await
+            && let Err(e) = crate::icons::set_icon_from_bytes(data, &mut inst, &bytes, &project.slug)
+        {
+            eprintln!("natsupak: could not set the pack icon: {}", e.0);
+        }
     }
     Ok(report)
 }

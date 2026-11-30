@@ -65,8 +65,8 @@ pub struct PackSource {
     /// The pack's own name and version string.
     pub name: String,
     pub version: String,
-    /// Modrinth project and version ids, when it was installed from Modrinth
-    /// (not from a file).
+    /// Project and version ids (Modrinth, or `curseforge:` ones), when it
+    /// was installed from a project page rather than from a file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -10,6 +10,7 @@ The core is UI-agnostic; `natsu` is a developer CLI over it.
 ```sh
 cargo run -p natsu-cli -- init ~/Games/natsu          # pick the data directory
 cargo run -p natsu-cli -- client-id <AZURE_APP_ID>    # see docs/AZURE.md
+cargo run -p natsu-cli -- curseforge-key <KEY>       # CurseForge API key (also in Settings → CurseForge)
 cargo run -p natsu-cli -- account add                 # Microsoft sign-in (device code)
 cargo run -p natsu-cli -- account list | use <name> | remove <name>
 cargo run -p natsu-cli -- versions                    # list releases (--all for snapshots)
@@ -20,6 +21,12 @@ cargo run -p natsu-cli -- launch my-world [--account <name>] [--dry-run]
 cargo run -p natsu-cli -- pack import pack.mrpack [--name "My Pack"]   # new instance from a Modrinth modpack
 cargo run -p natsu-cli -- pack export my-world out.mrpack [--version 1.0.0] [--include config ...]
 ```
+
+Content sources: Modrinth always; CurseForge with an API key (browse, project
+pages, install with dependencies, update checks, modpacks); Gitea when a server is
+set. CurseForge files whose authors turned off downloads in other apps are taken
+from Modrinth when the same file is there, else the launcher names the page to
+download them from. Live API tests: `NATSU_CF_KEY=… cargo test -p natsu-mods live -- --ignored`.
 
 Tokens are stored in the Secret Service keyring (GNOME Keyring, KWallet, …);
 `accounts.json` in the data directory holds profile metadata only.

@@ -35,7 +35,7 @@ use crate::{
 const API: &str = "https://api.curseforge.com";
 const MANIFEST: &str = "manifest.json";
 /// CurseForge's game id for Minecraft.
-const MINECRAFT: u32 = 432;
+pub(crate) const MINECRAFT: u32 = 432;
 const OVERRIDES: &str = "overrides";
 
 // ---------------------------------------------------------------------------
@@ -107,6 +107,21 @@ struct Data<T> {
     data: T,
 }
 
+/// A list response: `data` plus `pagination` (absent on non-list endpoints).
+#[derive(Deserialize)]
+pub(crate) struct Page<T> {
+    pub data: T,
+    #[serde(default)]
+    pub pagination: Option<Pagination>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Pagination {
+    #[serde(default)]
+    pub total_count: u32,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FingerprintMatches {
@@ -150,7 +165,38 @@ impl CurseForge {
         &self.dl
     }
 
-    async fn post<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T> {
+    /// GET `path` (with query) and unwrap CurseForge's `{ "data": … }`.
+    pub(crate) async fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T> {
+        Ok(self.get_page::<T>(path).await?.data)
+    }
+
+    /// Like `get`, keeping the `pagination` block of list endpoints.
+    pub(crate) async fn get_page<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<Page<T>> {
+        let url = format!("{}{path}", self.base);
+        let res = self
+            .dl
+            .client()
+            .get(&url)
+            .header("x-api-key", &self.key)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(api_err)?;
+        let status = res.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            return Err(Error::Invalid(format!(
+                "CurseForge refused the API key ({status} on {}). Set a working key with `natsu curseforge-key`.",
+                path.split('?').next().unwrap_or(path)
+            )));
+        }
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err(Error::Invalid("CurseForge does not know this project or file".into()));
+        }
+        let res = res.error_for_status().map_err(api_err)?;
+        res.json().await.map_err(api_err)
+    }
+
+    pub(crate) async fn post<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T> {
         let url = format!("{}{path}", self.base);
         let res = self
             .dl

@@ -133,7 +133,7 @@ pub struct Project {
     pub published: Option<String>,
     pub updated: Option<String>,
     /// Page to open for "Open in browser" when it is not modrinth.com
-    /// (set for Gitea projects).
+    /// (set for Gitea and CurseForge projects).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_url: Option<String>,
 }
@@ -230,6 +230,9 @@ pub struct Category {
     pub project_type: String,
     #[serde(default)]
     pub header: String,
+    /// Display name when `name` is not one (CurseForge category ids).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// Sort orders the search endpoint accepts.
@@ -262,6 +265,7 @@ impl SortIndex {
 pub enum Source {
     #[default]
     Modrinth,
+    CurseForge,
     Gitea,
 }
 

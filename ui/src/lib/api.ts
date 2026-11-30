@@ -8,6 +8,8 @@ import type {
   GiteaPublish,
   GiteaPublished,
   GiteaStatus,
+  CurseForgeStatus,
+  Source,
   GiteaTest,
   GiteaUploadInfo,
   ContentUpdate,
@@ -96,6 +98,9 @@ export const api = {
   giteaSave: (url: string | null, topic: string | null, owner: string | null, token: string | null) =>
     invoke<GiteaStatus>("gitea_save", { url, topic, owner, token }),
   giteaTest: () => invoke<GiteaTest>("gitea_test"),
+  curseforgeStatus: () => invoke<CurseForgeStatus>("curseforge_status"),
+  curseforgeSave: (key: string) => invoke<CurseForgeStatus>("curseforge_save", { key }),
+  curseforgeTest: () => invoke<number>("curseforge_test"),
   giteaUploadInfo: (id: string, file: string) => invoke<GiteaUploadInfo>("gitea_upload_info", { id, file }),
   giteaUpload: (id: string, file: string, publish: GiteaPublish) =>
     invoke<GiteaPublished>("gitea_upload", { id, file, publish }),
@@ -104,7 +109,8 @@ export const api = {
   modrinthProject: (id: string) => invoke<Project>("modrinth_project", { id }),
   modrinthVersions: (id: string, loaders: string[] = [], gameVersions: string[] = []) =>
     invoke<ModrinthVersion[]>("modrinth_versions", { id, loaders, gameVersions }),
-  modrinthCategories: () => invoke<Category[]>("modrinth_categories"),
+  modrinthCategories: (source: Source = "modrinth") => invoke<Category[]>("modrinth_categories", { source }),
+  modrinthVersion: (id: string) => invoke<ModrinthVersion>("modrinth_version", { id }),
   contentList: (id: string) => invoke<InstalledContent[]>("content_list", { id }),
   contentUpdates: (id: string) => invoke<ContentUpdate[]>("content_updates", { id }),
   contentInstall: (id: string, requests: InstallRequest[], title: string) =>

@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     catalog::Catalog,
+    cfbrowse::{self, is_curseforge_id},
     gitea::is_gitea_id,
     modrinth::{DependencyType, ProjectType, Version},
 };
@@ -277,16 +278,21 @@ pub async fn scan(mr: &Catalog, target: &Target) -> Result<Vec<Installed>> {
     Ok(items)
 }
 
-/// CurseForge project and icon for files Modrinth does not know, by fingerprint.
-/// Each file is asked about once; offline nothing is recorded.
+/// Files Modrinth does not know, identified on CurseForge by fingerprint:
+/// they get a `curseforge:` project and version (so updates and the project
+/// page work) and the project's logo. Each file is asked about once; offline
+/// nothing is recorded.
 pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, items: &mut [Installed]) -> Result<()> {
     let mut lock = Lock::load(&target.instance_dir);
     let todo: Vec<(String, PathBuf)> = items
         .iter()
-        .filter(|i| i.project_id.is_none() && i.curseforge_id.is_none())
+        .filter(|i| i.project_id.is_none())
         .map(|i| (format!("{}/{}", i.folder, base_name(&i.file)), target.game_dir.join(i.folder).join(&i.file)))
-        // Matches from before the id was kept have an icon but no id: ask again.
-        .filter(|(k, _)| lock.files.get(k).is_some_and(|l| !l.cf_checked || l.icon_url.is_some()))
+        // Matches from before project ids were kept have a CurseForge id or
+        // an icon but no project: ask again.
+        .filter(|(k, _)| {
+            lock.files.get(k).is_some_and(|l| !l.cf_checked || l.icon_url.is_some() || l.curseforge_id.is_some())
+        })
         .collect();
     if todo.is_empty() {
         return Ok(());
@@ -314,14 +320,32 @@ pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, item
             })
             .collect()
     };
+    let file_ids: Vec<u64> = found.values().map(|(_, f)| *f).collect();
+    let names: HashMap<u64, String> = if file_ids.is_empty() {
+        HashMap::new()
+    } else {
+        cf.files(&file_ids)
+            .await
+            .map(|fs| fs.into_iter().map(|f| (f.id, f.file_name)).collect())
+            .unwrap_or_default()
+    };
     for (key, print) in prints {
         let Some(l) = lock.files.get_mut(&key) else { continue };
         l.cf_checked = true;
-        l.curseforge_id = found.get(&print).map(|(m, _)| *m);
+        let hit = found.get(&print).copied();
+        l.curseforge_id = hit.map(|(m, _)| m);
         l.icon_url = l.curseforge_id.and_then(|m| logos.get(&m)).cloned();
+        if let Some((m, f)) = hit {
+            l.project_id = Some(cfbrowse::project_id(m));
+            l.version_id = Some(cfbrowse::version_id(m, f));
+            l.version_number = names.get(&f).map(|n| n.rsplit_once('.').map_or(n.as_str(), |(s, _)| s).to_owned());
+        }
         if let Some(i) = items.iter_mut().find(|i| format!("{}/{}", i.folder, base_name(&i.file)) == key) {
             i.icon_url = l.icon_url.clone();
             i.curseforge_id = l.curseforge_id;
+            i.project_id = l.project_id.clone();
+            i.version_id = l.version_id.clone();
+            i.version_number = l.version_number.clone();
         }
     }
     lock.save(&target.instance_dir)
@@ -435,7 +459,7 @@ pub struct Request {
     pub version_id: Option<String>,
 }
 
-pub(crate) fn cache_path(data: &DataDir, sha1: &str) -> PathBuf {
+pub fn cache_path(data: &DataDir, sha1: &str) -> PathBuf {
     data.cache().join("content").join(&sha1[..2.min(sha1.len())]).join(sha1)
 }
 
@@ -583,6 +607,12 @@ pub async fn install(
             }
         }
         plan.push((version, kind, dependency));
+    }
+
+    // CurseForge files the author keeps off other apps: the same file from
+    // Modrinth, or an error naming the page to download it from.
+    for (v, _, _) in plan.iter_mut() {
+        mr.fill_blocked_url(v).await?;
     }
 
     // Download into the shared cache, then place into the instance. Files
@@ -746,11 +776,31 @@ pub async fn check_updates(cat: &Catalog, target: &Target) -> Result<Vec<Update>
             .iter()
             .filter(|i| i.kind == kind && i.project_id.is_some() && !i.pinned && !i.locked)
             .partition(|i| i.project_id.as_deref().is_some_and(is_gitea_id));
+        let (curse, files): (Vec<&Installed>, Vec<&Installed>) =
+            files.into_iter().partition(|i| i.project_id.as_deref().is_some_and(is_curseforge_id));
         if kind == ProjectType::Mod && target.loader.is_none() {
             continue;
         }
         let loaders = target.loaders_for(kind);
         let mc = [target.minecraft.clone()];
+        if let Some(cf) = &cat.curseforge {
+            let pairs: Vec<(u64, u64)> =
+                curse.iter().filter_map(|i| cfbrowse::file_of(i.version_id.as_deref()?).ok()).collect();
+            // Offline or refused: no CurseForge updates this time.
+            let latest = cf.latest_versions(&pairs, &target.minecraft, &loaders).await.unwrap_or_default();
+            for i in curse {
+                let Some(Ok((m, current))) = i.version_id.as_deref().map(cfbrowse::file_of) else { continue };
+                let Some(v) = latest.get(&m) else { continue };
+                // File ids only grow: never "update" to an older file.
+                if cfbrowse::file_of(&v.id).is_ok_and(|(_, f)| f <= current) {
+                    continue;
+                }
+                let same_file = v.primary_file().is_some_and(|f| !f.hashes.sha1.is_empty() && f.hashes.sha1 == i.sha1);
+                if i.version_id.as_deref() != Some(v.id.as_str()) && !same_file {
+                    updates.push((i.clone(), v.clone()));
+                }
+            }
+        }
         if cat.gitea.is_some() {
             for i in gitea {
                 let pid = i.project_id.as_deref().unwrap_or_default();
@@ -1006,5 +1056,63 @@ mod tests {
         set_locked(&t, "mods", "a.jar", false).unwrap();
         remove(&t, "mods", "a.jar.disabled").unwrap();
         std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// Install, dependencies, updates and fingerprint linking against the real
+/// CurseForge API: `NATSU_CF_KEY=… cargo test -p natsu-mods cf_install_live -- --ignored --nocapture`.
+#[cfg(test)]
+mod cf_live {
+    use super::*;
+    use crate::{CurseForge, Modrinth, modrinth::SearchQuery};
+
+    #[tokio::test]
+    #[ignore]
+    async fn cf_install_live() {
+        let key = std::env::var("NATSU_CF_KEY").expect("NATSU_CF_KEY");
+        let dl = natsu_download::Downloader::new(4).unwrap();
+        let cf = CurseForge::new(dl.clone(), key);
+        let cat = Catalog::from(Modrinth::new(dl)).with_curseforge(Some(cf.clone()));
+        let root = std::env::temp_dir().join(format!("natsu-cf-live-{}", std::process::id()));
+        let data = DataDir::new(root.join("data"));
+        let target = |name: &str| Target {
+            instance_dir: root.join(name),
+            game_dir: root.join(name),
+            minecraft: "1.21.1".into(),
+            loader: Some(LoaderKind::Fabric),
+        };
+        let a = target("a");
+        std::fs::create_dir_all(&a.game_dir).unwrap();
+
+        let q = SearchQuery { query: "sodium extra".into(), project_type: Some(ProjectType::Mod), ..Default::default() };
+        let hit = cf.search(&q).await.unwrap().hits.into_iter().find(|h| h.slug.as_deref() == Some("sodium-extra")).unwrap();
+        let report = install(&cat, &data, &a, &[Request { project_id: hit.project_id.clone(), version_id: None }], None)
+            .await
+            .unwrap();
+        for i in &report.installed {
+            println!("installed {} {} ({}) dependency={}", i.title, i.version_number, i.file, i.dependency);
+        }
+        assert!(report.installed.iter().any(|i| !i.dependency && i.project_id == hit.project_id));
+        assert!(report.installed.iter().any(|i| i.dependency), "Sodium comes along as a dependency");
+
+        let listed = scan(&cat, &a).await.unwrap();
+        assert!(listed.iter().all(|i| i.project_id.as_deref().is_some_and(is_curseforge_id)));
+        let updates = check_updates(&cat, &a).await.unwrap();
+        println!("updates right after install: {}", updates.len());
+        assert!(updates.is_empty());
+
+        // A copy of the file in another instance is recognised by fingerprint.
+        let b = target("b");
+        std::fs::create_dir_all(b.game_dir.join("mods")).unwrap();
+        let main = report.installed.iter().find(|i| !i.dependency).unwrap();
+        std::fs::copy(a.game_dir.join("mods").join(&main.file), b.game_dir.join("mods").join(&main.file)).unwrap();
+        // Local scan only: Modrinth would know this exact file by SHA-1 first.
+        let mut lock = Lock::load(&b.instance_dir);
+        let mut items = scan_local(&b, &mut lock);
+        lock.save(&b.instance_dir).unwrap();
+        fill_curseforge_icons(&cf, &b, &mut items).await.unwrap();
+        println!("fingerprint match: {:?} {:?}", items[0].project_id, items[0].version_number);
+        assert_eq!(items[0].project_id.as_deref(), Some(hit.project_id.as_str()));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

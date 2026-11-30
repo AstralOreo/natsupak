@@ -9,6 +9,7 @@
   import type { GameDefaults, GameOptions, ThemeMode } from "../lib/types";
   import Slider from "../components/Slider.svelte";
   import GameSettings from "../components/GameSettings.svelte";
+  import CurseForgeSettings from "../components/CurseForgeSettings.svelte";
   import GiteaSettings from "../components/GiteaSettings.svelte";
   import GameOptionsEditor from "../components/GameOptionsEditor.svelte";
   import { fromForm, toForm, type GameForm } from "../lib/gamesettings";
@@ -293,6 +294,11 @@
       />
     </div>
     {#if discordError}<p class="err">{discordError}</p>{/if}
+  </section>
+
+  <section>
+    <div class="set-head"><h2>CurseForge</h2><span class="hint">Browse and install from CurseForge, shown like Modrinth.</span></div>
+    <CurseForgeSettings />
   </section>
 
   <section>

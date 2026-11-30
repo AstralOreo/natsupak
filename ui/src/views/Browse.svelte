@@ -1,7 +1,7 @@
 <script lang="ts" module>
-  import type { Category } from "../lib/types";
+  import type { Category, Source } from "../lib/types";
 
-  let categoryCache: Promise<Category[]> | null = null;
+  const categoryCache = new Map<Source, Promise<Category[]>>();
 </script>
 
 <script lang="ts">
@@ -40,7 +40,7 @@
   import { browse, installable, typeLabels } from "../lib/browse.svelte";
   import { agoIso, compact, loaderLabel } from "../lib/format";
   import { app } from "../lib/store.svelte";
-  import { isGitea, type ProjectType, type SearchHit, type SortIndex } from "../lib/types";
+  import { isCurseForge, isGitea, type ProjectType, type SearchHit, type SortIndex } from "../lib/types";
 
   const types: ProjectType[] = ["mod", "resourcepack", "shader", "modpack"];
   const sorts: { id: SortIndex; label: string }[] = [
@@ -71,12 +71,20 @@
   };
   const pretty = (s: string) => s.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
+  // Each source has its own categories (CurseForge's are ids with labels).
   let categories = $state<Category[]>([]);
-  categoryCache ??= api.modrinthCategories().catch(() => {
-    categoryCache = null;
-    return [];
+  $effect(() => {
+    const source = browse.source;
+    let list = categoryCache.get(source);
+    if (!list) {
+      list = api.modrinthCategories(source).catch(() => {
+        categoryCache.delete(source);
+        return [];
+      });
+      categoryCache.set(source, list);
+    }
+    list.then((c) => browse.source === source && (categories = c));
   });
-  categoryCache.then((c) => (categories = c));
 
   let releases = $state<string[]>([]);
   api
@@ -97,8 +105,16 @@
   });
 
   let target = $derived(browse.target);
-  let sourceName = $derived(browse.source === "gitea" ? "Gitea" : "Modrinth");
-  browse.checkGitea();
+  const sourceNames: Record<Source, string> = { modrinth: "Modrinth", curseforge: "CurseForge", gitea: "Gitea" };
+  let sourceName = $derived(sourceNames[browse.source]);
+  browse.checkSources();
+
+  function setSource(s: Source) {
+    if (browse.source === s) return;
+    // Category names differ between sources.
+    browse.categories = [];
+    browse.source = s;
+  }
   let canInstall = $derived(installable.includes(browse.type));
 
   // Search as filters change; typing is debounced.
@@ -153,7 +169,8 @@
   }
 
   function open(hit: SearchHit) {
-    app.go({ view: "project", id: isGitea(hit.project_id) ? hit.project_id : (hit.slug ?? hit.project_id) });
+    const own = isGitea(hit.project_id) || isCurseForge(hit.project_id);
+    app.go({ view: "project", id: own ? hit.project_id : (hit.slug ?? hit.project_id) });
   }
 </script>
 
@@ -219,7 +236,7 @@
             <li>
               <button class="cat" class:on={browse.categories.includes(c.name)} onclick={() => toggleCategory(c.name)}>
                 <Icon size={15} />
-                {pretty(c.name)}
+                {c.label ?? pretty(c.name)}
               </button>
             </li>
           {/each}
@@ -237,13 +254,15 @@
       </div>
 
       <div class="toolbar">
-        {#if browse.giteaEnabled}
+        {#if browse.giteaEnabled || browse.curseforgeEnabled}
           <Select
-            bind:value={browse.source}
+            value={browse.source}
+            onchange={(v) => setSource(v as Source)}
             label="Source"
             options={[
               { value: "modrinth", label: "Modrinth" },
-              { value: "gitea", label: "Gitea" },
+              ...(browse.curseforgeEnabled ? [{ value: "curseforge", label: "CurseForge" }] : []),
+              ...(browse.giteaEnabled ? [{ value: "gitea", label: "Gitea" }] : []),
             ]}
           />
         {/if}

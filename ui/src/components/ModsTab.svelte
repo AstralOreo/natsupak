@@ -39,7 +39,7 @@
   import type { InstalledContent, Instance, ModEntry, ModEnv } from "../lib/types";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import GiteaUploadDialog from "./GiteaUploadDialog.svelte";
-  import { isGitea } from "../lib/types";
+  import { isCurseForge, isGitea } from "../lib/types";
 
   let { inst }: { inst: Instance } = $props();
 
@@ -63,9 +63,22 @@
   let checking = $state(false);
   let updating = $state<Record<string, boolean>>({});
   let changelog = $state<ContentUpdate | null>(null);
+  // CurseForge updates come without a changelog: fetch it when opened.
+  $effect(() => {
+    const u = changelog;
+    if (!u || u.latest.changelog != null || !isCurseForge(u.latest.id)) return;
+    api
+      .modrinthVersion(u.latest.id)
+      .then((v) => {
+        if (changelog === u) changelog = { ...u, latest: { ...u.latest, changelog: v.changelog ?? "" } };
+      })
+      .catch(() => {
+        if (changelog === u) changelog = { ...u, latest: { ...u.latest, changelog: "" } };
+      });
+  });
   let uploadFile = $state<string | null>(null);
   let uploadOpen = $state(false);
-  browse.checkGitea();
+  browse.checkSources();
 
   async function loadTracked() {
     try {
@@ -352,7 +365,7 @@
   const sourceLabel: Record<Source, string> = { modrinth: "Modrinth", curseforge: "CurseForge", gitea: "Gitea" };
 
   function sourceOf(t: InstalledContent | undefined): Source | null {
-    if (t?.project_id) return isGitea(t.project_id) ? "gitea" : "modrinth";
+    if (t?.project_id) return isGitea(t.project_id) ? "gitea" : isCurseForge(t.project_id) ? "curseforge" : "modrinth";
     return t?.curseforge_id ? "curseforge" : null;
   }
 
@@ -512,7 +525,7 @@
                 <button
                   type="button"
                   class="name name-btn"
-                  title="Open the {isGitea(t.project_id) ? 'Gitea' : 'Modrinth'} page of {m.name}"
+                  title="Open the {sourceLabel[sourceOf(t) ?? 'modrinth']} page of {m.name}"
                   onclick={() => openProject(m)}>{m.name}</button
                 >
               {:else}
@@ -535,8 +548,8 @@
               </button>
             {:else if t?.pinned}
               <span class="status dim" title="Pinned: excluded from updates"><Pin size={11} /> Pinned</span>
-            {:else if t?.curseforge_id}
-              <span class="status faint" title="Found on CurseForge, which Natsupak doesn't check for updates yet">
+            {:else if t?.curseforge_id && !t.project_id}
+              <span class="status faint" title="Found on CurseForge; set an API key in Settings to check it for updates">
                 No update checks
               </span>
             {:else if !t?.project_id}
@@ -620,6 +633,8 @@
     <p class="dim">Installed: {changelog.current ?? "unknown"}</p>
     {#if changelog.latest.changelog?.trim()}
       <div class="log"><Markdown text={changelog.latest.changelog} /></div>
+    {:else if changelog.latest.changelog == null && isCurseForge(changelog.latest.id)}
+      <p class="faint">Loading…</p>
     {:else}
       <p class="faint">No changelog for this version.</p>
     {/if}

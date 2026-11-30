@@ -6,8 +6,8 @@ use natsu_download::ProgressFn;
 
 use natsu_core::instance::Instance;
 use natsu_mods::{
-    Catalog, InstallReport, Installed, Modrinth, Request, Target, Update, content,
-    modrinth::{Category, Project, SearchQuery, SearchResults, Version},
+    Catalog, InstallReport, Installed, Request, Target, Update, content,
+    modrinth::{Category, Project, SearchQuery, SearchResults, Source, Version},
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -16,10 +16,6 @@ use crate::{
     launch::{TaskDone, TaskProgress},
     state::{AppState, CmdError, CmdResult},
 };
-
-fn client(state: &AppState) -> Modrinth {
-    Modrinth::new(state.dl())
-}
 
 async fn catalog(state: &AppState) -> Catalog {
     state.catalog().await
@@ -60,9 +56,16 @@ pub async fn modrinth_versions(
     Ok(catalog(&state).await.versions(&id, &loaders, &game_versions).await?)
 }
 
+/// One version (for CurseForge, with its changelog, which lists leave out).
 #[tauri::command]
-pub async fn modrinth_categories(state: State<'_, AppState>) -> CmdResult<Vec<Category>> {
-    Ok(client(&state).categories().await?)
+pub async fn modrinth_version(state: State<'_, AppState>, id: String) -> CmdResult<Version> {
+    Ok(catalog(&state).await.version(&id).await?)
+}
+
+/// Search categories of a source (Modrinth when none is given).
+#[tauri::command]
+pub async fn modrinth_categories(state: State<'_, AppState>, source: Option<Source>) -> CmdResult<Vec<Category>> {
+    Ok(catalog(&state).await.categories(source.unwrap_or_default()).await?)
 }
 
 /// Installed content of an instance, identified on Modrinth where possible.

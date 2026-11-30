@@ -37,9 +37,10 @@ const PAGE = 20;
 class BrowseStore {
   /** Instance results are filtered for and installed into. */
   targetId = $state<string | null>(null);
-  /** Where searches run; Gitea only when a server is set in Settings. */
+  /** Where searches run; Gitea and CurseForge only when set up in Settings. */
   source = $state<Source>("modrinth");
   giteaEnabled = $state(false);
+  curseforgeEnabled = $state(false);
   type = $state<ProjectType>("mod");
   query = $state("");
   categories = $state<string[]>([]);
@@ -86,14 +87,14 @@ class BrowseStore {
     };
   }
 
-  /** Shows the source switch when a Gitea server is configured. */
-  async checkGitea() {
-    try {
-      this.giteaEnabled = !!(await api.giteaStatus()).url;
-    } catch {
-      this.giteaEnabled = false;
+  /** Shows the source switch when Gitea or CurseForge is configured. */
+  async checkSources() {
+    const [gitea, cf] = await Promise.allSettled([api.giteaStatus(), api.curseforgeStatus()]);
+    this.giteaEnabled = gitea.status === "fulfilled" && !!gitea.value.url;
+    this.curseforgeEnabled = cf.status === "fulfilled" && cf.value.has_key;
+    if ((this.source === "gitea" && !this.giteaEnabled) || (this.source === "curseforge" && !this.curseforgeEnabled)) {
+      this.source = "modrinth";
     }
-    if (!this.giteaEnabled) this.source = "modrinth";
   }
 
   async search(more = false) {

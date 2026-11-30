@@ -114,7 +114,7 @@ impl AppState {
         }
     }
 
-    /// Modrinth plus the Gitea source when one is configured.
+    /// Modrinth plus Gitea and CurseForge when they are configured.
     pub async fn catalog(&self) -> natsu_mods::Catalog {
         let modrinth = natsu_mods::Modrinth::new(self.dl());
         let gitea = match self.config().gitea {
@@ -127,7 +127,7 @@ impl AppState {
             .with_owner(src.owner)),
             None => None,
         };
-        natsu_mods::Catalog::new(modrinth, gitea)
+        natsu_mods::Catalog::new(modrinth, gitea).with_curseforge(self.curseforge().ok())
     }
 
     /// The keyring token for a Gitea URL (read once, then cached).
