@@ -133,7 +133,11 @@ class BrowseStore {
       const list = await api.contentList(id);
       if (id !== this.targetId) return;
       const map: Record<string, InstalledContent> = {};
-      for (const c of list) if (c.project_id) map[c.project_id] = c;
+      for (const c of list) {
+        if (c.project_id) map[c.project_id] = c;
+        // The same file may be linked to Modrinth but also be on CurseForge.
+        if (c.curseforge_id) map[`curseforge:${c.curseforge_id}`] ??= c;
+      }
       this.installed = map;
     } catch {
       this.installed = {};

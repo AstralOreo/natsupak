@@ -278,20 +278,23 @@ pub async fn scan(mr: &Catalog, target: &Target) -> Result<Vec<Installed>> {
     Ok(items)
 }
 
-/// Files Modrinth does not know, identified on CurseForge by fingerprint:
-/// they get a `curseforge:` project and version (so updates and the project
-/// page work) and the project's logo. Each file is asked about once; offline
-/// nothing is recorded.
+/// Every file is looked up on CurseForge by fingerprint once, so the browser
+/// can tell a CurseForge project is installed even when the file is linked
+/// to Modrinth or Gitea. Files nothing else knows also get a `curseforge:`
+/// project and version (so updates and the project page work) and the
+/// project's logo. Offline nothing is recorded.
 pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, items: &mut [Installed]) -> Result<()> {
     let mut lock = Lock::load(&target.instance_dir);
     let todo: Vec<(String, PathBuf)> = items
         .iter()
-        .filter(|i| i.project_id.is_none())
         .map(|i| (format!("{}/{}", i.folder, base_name(&i.file)), target.game_dir.join(i.folder).join(&i.file)))
-        // Matches from before project ids were kept have a CurseForge id or
-        // an icon but no project: ask again.
         .filter(|(k, _)| {
-            lock.files.get(k).is_some_and(|l| !l.cf_checked || l.icon_url.is_some() || l.curseforge_id.is_some())
+            lock.files.get(k).is_some_and(|l| {
+                // Before every file was asked, only unknown files were, and
+                // older matches have a CurseForge id or icon but no project.
+                let legacy = l.project_id.is_none() && (l.icon_url.is_some() || l.curseforge_id.is_some());
+                !l.cf_checked || legacy
+            })
         })
         .collect();
     if todo.is_empty() {
@@ -334,11 +337,17 @@ pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, item
         l.cf_checked = true;
         let hit = found.get(&print).copied();
         l.curseforge_id = hit.map(|(m, _)| m);
-        l.icon_url = l.curseforge_id.and_then(|m| logos.get(&m)).cloned();
-        if let Some((m, f)) = hit {
-            l.project_id = Some(cfbrowse::project_id(m));
-            l.version_id = Some(cfbrowse::version_id(m, f));
-            l.version_number = names.get(&f).map(|n| n.rsplit_once('.').map_or(n.as_str(), |(s, _)| s).to_owned());
+        // Files Modrinth or Gitea know keep their project, icon and version.
+        if l.project_id.as_deref().is_none_or(is_curseforge_id) {
+            let logo = l.curseforge_id.and_then(|m| logos.get(&m)).cloned();
+            // An unknown file loses any old icon, so it is not asked again.
+            l.icon_url = if l.project_id.is_some() { logo.or(l.icon_url.take()) } else { logo };
+            if let Some((m, f)) = hit {
+                l.project_id = Some(cfbrowse::project_id(m));
+                l.version_id = Some(cfbrowse::version_id(m, f));
+                l.version_number =
+                    names.get(&f).map(|n| n.rsplit_once('.').map_or(n.as_str(), |(s, _)| s).to_owned());
+            }
         }
         if let Some(i) = items.iter_mut().find(|i| format!("{}/{}", i.folder, base_name(&i.file)) == key) {
             i.icon_url = l.icon_url.clone();
@@ -497,11 +506,24 @@ pub async fn install(
     requests: &[Request],
     progress: Option<ProgressFn>,
 ) -> Result<InstallReport> {
-    let installed = scan(mr, target).await?;
-    let by_project: HashMap<&str, &Installed> = installed
+    let mut installed = scan(mr, target).await?;
+    // CurseForge ids too, so a CurseForge project (or dependency) whose file
+    // is linked to Modrinth counts as installed. Best effort offline.
+    if let Some(cf) = &mr.curseforge {
+        let _ = fill_curseforge_icons(cf, target, &mut installed).await;
+    }
+    let cf_keys: Vec<(String, usize)> = installed
+        .iter()
+        .enumerate()
+        .filter_map(|(n, i)| Some((cfbrowse::project_id(i.curseforge_id?), n)))
+        .collect();
+    let mut by_project: HashMap<&str, &Installed> = installed
         .iter()
         .filter_map(|i| Some((i.project_id.as_deref()?, i)))
         .collect();
+    for (key, n) in &cf_keys {
+        by_project.entry(key.as_str()).or_insert(&installed[*n]);
+    }
 
     // Resolve the full set of versions to install.
     let mut report = InstallReport::default();
@@ -693,8 +715,9 @@ pub async fn install(
                 env,
                 icon_url,
                 locked: false,
-                cf_checked: false,
-                curseforge_id: None,
+                // Installed from CurseForge: no fingerprint lookup needed.
+                cf_checked: is_curseforge_id(&version.project_id),
+                curseforge_id: cfbrowse::mod_of(&version.project_id).ok(),
             },
         );
         report.installed.push(InstalledItem {
@@ -1113,6 +1136,20 @@ mod cf_live {
         fill_curseforge_icons(&cf, &b, &mut items).await.unwrap();
         println!("fingerprint match: {:?} {:?}", items[0].project_id, items[0].version_number);
         assert_eq!(items[0].project_id.as_deref(), Some(hit.project_id.as_str()));
+
+        // Sodium from Modrinth, then Sodium Extra from CurseForge: the
+        // dependency counts as installed (no second Sodium).
+        let c = target("c");
+        std::fs::create_dir_all(&c.game_dir).unwrap();
+        install(&cat, &data, &c, &[Request { project_id: "AANobbMI".into(), version_id: None }], None).await.unwrap();
+        let r = install(&cat, &data, &c, &[Request { project_id: hit.project_id.clone(), version_id: None }], None)
+            .await
+            .unwrap();
+        println!("after Modrinth Sodium: {:?}", r.installed.iter().map(|i| &i.file).collect::<Vec<_>>());
+        assert!(r.installed.iter().all(|i| !i.dependency), "Sodium is not installed twice");
+        let listed = scan(&cat, &c).await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().any(|i| i.project_id.as_deref() == Some("AANobbMI") && i.curseforge_id == Some(394468)));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -133,7 +133,7 @@
   let moreVisible = $state(false);
   function watchMore(node: HTMLElement) {
     const io = new IntersectionObserver(([e]) => (moreVisible = e.isIntersecting), {
-      root: node.closest(".results"),
+      root: node.closest(".scroll"),
       rootMargin: "0px 0px 600px 0px",
     });
     io.observe(node);
@@ -315,6 +315,8 @@
         </p>
       {/if}
 
+      <!-- Only the results scroll; the type tabs and toolbar stay put. -->
+      <div class="scroll">
       {#if browse.error}
         <div class="empty">
           <PackageSearch size={40} strokeWidth={1.3} />
@@ -383,6 +385,7 @@
           <div class="more faint">Loading…</div>
         {/if}
       {/if}
+      </div>
     </section>
   </div>
 </div>
@@ -500,6 +503,16 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .types,
+  .toolbar,
+  .notice {
+    flex: none;
+  }
+  .scroll {
+    flex: 1;
     min-height: 0;
     overflow: auto;
     padding-bottom: var(--s5);

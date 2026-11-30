@@ -101,6 +101,14 @@
     }
   }
 
+  /** This exact version is installed (by id, or the same file from another source). */
+  function isInstalled(v: ModrinthVersion): boolean {
+    if (!installedHere) return false;
+    if (installedHere.version_id === v.id) return true;
+    const f = v.files.find((x) => x.primary) ?? v.files[0];
+    return !!f?.hashes.sha1 && f.hashes.sha1 === installedHere.sha1;
+  }
+
   function link(url: string | null) {
     if (url) api.openUrl(url).catch((e) => app.error(message(e)));
   }
@@ -260,11 +268,11 @@
                 {:else if canInstall}
                   <button
                     class="btn"
-                    disabled={!compatible(v) || busy || installedHere?.version_id === v.id}
+                    disabled={!compatible(v) || busy || isInstalled(v)}
                     title={compatible(v) ? "" : "Not for this instance"}
                     onclick={() => install(v.id)}
                   >
-                    {installedHere?.version_id === v.id ? "Installed" : "Install"}
+                    {isInstalled(v) ? "Installed" : "Install"}
                   </button>
                 {/if}
               </div>
