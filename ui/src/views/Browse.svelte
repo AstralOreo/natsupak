@@ -128,6 +128,28 @@
     void browse.targetId;
     untrack(() => browse.refreshInstalled());
   });
+  // Infinite scroll: the next page loads when the "Show more" row comes
+  // near the bottom of the results. The button stays as a fallback.
+  let moreVisible = $state(false);
+  function watchMore(node: HTMLElement) {
+    const io = new IntersectionObserver(([e]) => (moreVisible = e.isIntersecting), {
+      root: node.closest(".results"),
+      rootMargin: "0px 0px 600px 0px",
+    });
+    io.observe(node);
+    return () => {
+      io.disconnect();
+      moreVisible = false;
+    };
+  }
+  $effect(() => {
+    // Re-checked after each page, so a short page keeps loading until the
+    // list fills the view.
+    if (moreVisible && !browse.loading && !browse.error && browse.hits.length < browse.total) {
+      untrack(() => browse.search(true));
+    }
+  });
+
   function typed(v: string) {
     browse.query = v;
     clearTimeout(timer);
@@ -352,7 +374,7 @@
           {/each}
         </ul>
         {#if browse.hits.length < browse.total}
-          <div class="more">
+          <div class="more" {@attach watchMore}>
             <button class="btn" disabled={browse.loading} onclick={() => browse.search(true)}>
               {browse.loading ? "Loading…" : "Show more"}
             </button>

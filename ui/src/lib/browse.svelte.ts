@@ -104,8 +104,18 @@ class BrowseStore {
     try {
       const r = await api.modrinthSearch(this.query_(more ? this.hits.length : 0));
       if (seq !== this.#seq) return;
-      this.hits = more ? [...this.hits, ...r.hits] : r.hits;
-      this.total = r.total_hits;
+      if (more) {
+        // Pages can overlap when the order shifts between requests. A page
+        // with nothing new ends the list, or infinite scroll would ask for
+        // the same offset forever.
+        const seen = new Set(this.hits.map((h) => h.project_id));
+        const fresh = r.hits.filter((h) => !seen.has(h.project_id));
+        this.hits = [...this.hits, ...fresh];
+        this.total = fresh.length === 0 ? this.hits.length : r.total_hits;
+      } else {
+        this.hits = r.hits;
+        this.total = r.total_hits;
+      }
     } catch (e) {
       if (seq === this.#seq) this.error = message(e);
     } finally {
