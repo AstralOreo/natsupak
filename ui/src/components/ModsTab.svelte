@@ -26,7 +26,7 @@
     Server,
     Trash2,
   } from "@lucide/svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "../lib/confirm.svelte";
   import { untrack } from "svelte";
   import { browse } from "../lib/browse.svelte";
   import Markdown from "./Markdown.svelte";

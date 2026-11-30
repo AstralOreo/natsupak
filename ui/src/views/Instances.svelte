@@ -1,7 +1,7 @@
 <script lang="ts">
   import Select from "../components/Select.svelte";
   import { FileDown, FolderInput, LayoutGrid, List, Plus, Search, Trash2, X } from "@lucide/svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "../lib/confirm.svelte";
   import ContextMenu, { type MenuItem } from "../components/ContextMenu.svelte";
   import InstanceDialogs from "../components/InstanceDialogs.svelte";
   import { api, message } from "../lib/api";

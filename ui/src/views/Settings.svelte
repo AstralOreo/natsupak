@@ -14,7 +14,7 @@
   import GameOptionsEditor from "../components/GameOptionsEditor.svelte";
   import { fromForm, toForm, type GameForm } from "../lib/gamesettings";
   import { changes, toUi } from "../lib/gameoptions";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "../lib/confirm.svelte";
 
   // User override files (gtk-N.0/gtk.css) by short name; the rest are the
   // theme's own file and @imports.

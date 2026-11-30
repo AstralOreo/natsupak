@@ -1,6 +1,6 @@
 <script lang="ts">
   import CopyButton from "../components/CopyButton.svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "../lib/confirm.svelte";
   import { Copy, ExternalLink, Plus } from "@lucide/svelte";
   import Avatar from "../components/Avatar.svelte";
   import Modal from "../components/Modal.svelte";

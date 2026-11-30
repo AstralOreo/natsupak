@@ -4,6 +4,7 @@
   import ManualDownloads from "./components/ManualDownloads.svelte";
   import InstanceContextMenu from "./components/InstanceContextMenu.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import ConfirmDialog from "./components/ConfirmDialog.svelte";
   import TopBar from "./components/TopBar.svelte";
   import { api } from "./lib/api";
   import { currentPresence } from "./lib/presence.svelte";
@@ -60,6 +61,7 @@
 {/if}
 <InstanceContextMenu />
 <DeleteDialog />
+<ConfirmDialog />
 <ManualDownloads />
 <Toasts />
 
