@@ -72,15 +72,22 @@ struct RawFile {
 }
 
 fn platform_key() -> &'static str {
-    match std::env::consts::ARCH {
-        "x86" => "linux-i386",
-        _ => "linux", // Mojang only ships x86 Linux runtimes
+    match (cfg!(windows), std::env::consts::ARCH) {
+        (true, "x86") => "windows-x86",
+        (true, "aarch64") => "windows-arm64",
+        (true, _) => "windows-x64",
+        (false, "x86") => "linux-i386",
+        (false, _) => "linux", // Mojang only ships x86 Linux runtimes
     }
 }
 
+/// `bin/java` (`bin\java.exe` on Windows; the game is started without a
+/// console window, so the console `java.exe` still keeps its output).
 pub fn java_binary(data: &DataDir, component: &str) -> PathBuf {
-    data.runtime(component).join("bin").join("java")
+    data.runtime(component).join("bin").join(JAVA_EXE)
 }
+
+pub const JAVA_EXE: &str = if cfg!(windows) { "java.exe" } else { "java" };
 
 /// Installs (or updates) a runtime component and returns its `java` binary.
 /// Offline, an already-installed runtime is used as is.
@@ -136,11 +143,17 @@ pub async fn ensure_runtime(
             fs::create_dir_all(parent).at(parent)?;
         }
         let _ = fs::remove_file(&path);
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&target, &path).at(&path)?;
+        // Windows runtimes have no links; should one appear, copy its target.
+        #[cfg(not(unix))]
+        if let Some(src) = path.parent().map(|d| d.join(&target)).filter(|p| p.is_file()) {
+            fs::copy(&src, &path).at(&path)?;
+        }
     }
     if !java.exists() {
         return Err(Error::Invalid(format!(
-            "runtime {component} {} has no bin/java",
+            "runtime {component} {} has no bin/{JAVA_EXE}",
             entry.version.name
         )));
     }

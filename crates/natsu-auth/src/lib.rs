@@ -5,6 +5,7 @@
 pub mod browser;
 pub mod endpoints;
 mod error;
+mod keyring;
 pub mod minecraft;
 pub mod msa;
 pub mod store;

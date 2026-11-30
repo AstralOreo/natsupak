@@ -400,6 +400,8 @@ impl Downloader {
                 actual,
             });
         }
+        // Windows has no executable bit.
+        #[cfg(unix)]
         if item.executable {
             use std::os::unix::fs::PermissionsExt;
             tokio::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))

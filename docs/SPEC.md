@@ -7,7 +7,7 @@ Private-use Minecraft launcher in Rust. Compatible with Modrinth (v1) and CurseF
 | Area | Decision |
 |---|---|
 | Stack | Tauri 2 (Rust backend) + Svelte + TypeScript frontend |
-| Platform | Linux only (CachyOS/Arch primary) |
+| Platform | Linux (CachyOS/Arch primary); Windows build since 2026-12-01 (built in CI, not yet tried on a Windows PC) |
 | Auth | Microsoft → Xbox → XSTS → Minecraft; multiple accounts; tokens in system keyring (libsecret/KWallet). User registers own Azure app; client ID in config |
 | Loaders | Fabric, Forge, NeoForge, Quilt |
 | MC versions | All releases (legacy natives/assets/log4j handling required) |

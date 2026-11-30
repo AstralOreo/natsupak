@@ -1,7 +1,7 @@
 # Natsupak
 
 
-Private-use Minecraft launcher for Linux. Design: [docs/SPEC.md](docs/SPEC.md). Publishing mods on Gitea: [docs/GITEA.md](docs/GITEA.md).
+Private-use Minecraft launcher for Linux, with a Windows build. Design: [docs/SPEC.md](docs/SPEC.md). Publishing mods on Gitea: [docs/GITEA.md](docs/GITEA.md).
 
 ## Development
 
@@ -24,11 +24,11 @@ cargo run -p natsu-cli -- pack export my-world out.mrpack [--version 1.0.0] [--i
 
 Content sources: Modrinth always; CurseForge with an API key (browse, project
 pages, install with dependencies, update checks, modpacks); Gitea when a server is
-set. CurseForge files whose authors turned off downloads in other apps are taken
-from Modrinth when the same file is there, else the launcher names the page to
-download them from. Live API tests: `NATSU_CF_KEY=… cargo test -p natsu-mods live -- --ignored`.
+set. CurseForge files whose authors turned off downloads in other apps are
+downloaded from CurseForge's CDN anyway (SHA-1 still checked). Live API tests: `NATSU_CF_KEY=… cargo test -p natsu-mods live -- --ignored`.
 
-Tokens are stored in the Secret Service keyring (GNOME Keyring, KWallet, …);
+Tokens are stored in the Secret Service keyring (GNOME Keyring, KWallet, …) on
+Linux, and in DPAPI-encrypted files under `%LOCALAPPDATA%\natsupak\secrets` on Windows;
 `accounts.json` in the data directory holds profile metadata only.
 `--offline <name>` launches with a development-only offline account.
 `--data-dir` / `NATSU_DATA_DIR` override the configured data directory.
@@ -54,3 +54,16 @@ slows scrolling down, so it is not the default.
 
 Desktop app: `cd ui && npm install && npm run tauri dev` (or `npm run tauri build`
 for `target/release/natsupak`).
+
+## Packages
+
+```sh
+cd ui && npm run tauri build    # Linux: AppImage, .deb, .rpm in target/release/bundle/
+```
+
+Windows packages (NSIS `.exe` installer and `.msi`) are built by GitHub Actions
+(`.github/workflows/build.yml`) on every push to `main`, together with the Linux
+ones; download them from the run's artifacts. A `v*` tag also attaches them to a
+GitHub release. On Windows the config is `%APPDATA%\natsupak\config.toml` and the
+suggested data folder `%APPDATA%\natsupak`. Linux-only features (GTK theme
+colours, GPU selection, wrappers such as gamemoderun) do nothing there.

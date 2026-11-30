@@ -94,6 +94,9 @@ impl GameCommand {
         // Natsupak exiting) leaves the game running; it is adopted on restart.
         #[cfg(unix)]
         cmd.process_group(0);
+        // No console window for java.exe, and not killed with Natsupak's.
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
         let mut child = cmd.spawn().at(&self.program)?;
 
         let (tx, logs) = mpsc::unbounded_channel();
@@ -110,6 +113,14 @@ impl GameCommand {
         Ok((process, logs))
     }
 }
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+/// What separates classpath entries (`;` on Windows, where `:` is in paths).
+pub const CLASSPATH_SEPARATOR: &str = if cfg!(windows) { ";" } else { ":" };
 
 fn quote(s: &str) -> String {
     shlex::try_quote(s).map(|c| c.into_owned()).unwrap_or_else(|_| s.to_owned())
@@ -232,8 +243,8 @@ pub fn build_command(
         ("assets_index_name", asset_id),
         ("natives_directory", path(&natives_dir)),
         ("library_directory", path(&data.libraries())),
-        ("classpath", classpath.join(":")),
-        ("classpath_separator", ":".to_owned()),
+        ("classpath", classpath.join(CLASSPATH_SEPARATOR)),
+        ("classpath_separator", CLASSPATH_SEPARATOR.to_owned()),
         ("launcher_name", LAUNCHER_NAME.to_owned()),
         ("launcher_version", LAUNCHER_VERSION.to_owned()),
         ("resolution_width", width.clone()),

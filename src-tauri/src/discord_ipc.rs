@@ -7,8 +7,6 @@
 //! timeout, so a stuck Discord can never freeze the caller.
 
 use std::{
-    io::{Read, Write},
-    os::unix::net::UnixStream,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -45,12 +43,19 @@ fn io(what: &str) -> impl Fn(std::io::Error) -> IpcError + '_ {
 }
 
 pub struct Client {
-    socket: UnixStream,
+    socket: conn::Conn,
     nonce: u64,
+}
+
+/// Windows: Discord's named pipes `\\.\pipe\discord-ipc-0` … `-9`.
+#[cfg(windows)]
+fn candidates() -> Vec<PathBuf> {
+    (0..10).map(|i| PathBuf::from(format!(r"\\.\pipe\discord-ipc-{i}"))).collect()
 }
 
 /// Where Discord's socket may be: normal, flatpak (Discord, Vesktop) and snap
 /// installs, each as `discord-ipc-0` … `discord-ipc-9`.
+#[cfg(not(windows))]
 fn candidates() -> Vec<PathBuf> {
     let mut bases: Vec<PathBuf> = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"]
         .iter()
@@ -83,10 +88,8 @@ impl Client {
     pub fn connect(client_id: &str) -> Result<Self> {
         let socket = candidates()
             .into_iter()
-            .filter(|p| p.exists())
-            .find_map(|p| UnixStream::connect(p).ok())
+            .find_map(|p| conn::Conn::open(&p))
             .ok_or_else(|| IpcError("Discord is not running".into()))?;
-        socket.set_write_timeout(Some(TIMEOUT)).map_err(io("socket"))?;
         let mut c = Self { socket, nonce: 0 };
         c.write(HANDSHAKE, &json!({ "v": 1, "client_id": client_id }))?;
         // The first reply is READY (or an error and a closed socket).
@@ -144,16 +147,15 @@ impl Client {
             if left.is_zero() {
                 return Err(IpcError("Discord did not answer in time".into()));
             }
-            self.socket.set_read_timeout(Some(left)).map_err(io("socket"))?;
             let mut header = [0u8; 8];
-            self.socket.read_exact(&mut header).map_err(io("read from Discord"))?;
+            self.socket.read_exact(&mut header, deadline).map_err(io("read from Discord"))?;
             let op = u32::from_le_bytes(header[..4].try_into().expect("4 bytes"));
             let len = u32::from_le_bytes(header[4..].try_into().expect("4 bytes"));
             if len > MAX_FRAME {
                 return Err(IpcError(format!("Discord sent an oversized frame ({len} bytes)")));
             }
             let mut body = vec![0u8; len as usize];
-            self.socket.read_exact(&mut body).map_err(io("read from Discord"))?;
+            self.socket.read_exact(&mut body, deadline).map_err(io("read from Discord"))?;
             let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
             if op == PING {
                 self.write(PONG, &v)?;
@@ -167,14 +169,123 @@ impl Client {
 impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.write(CLOSE, &json!({}));
-        let _ = self.socket.shutdown(std::net::Shutdown::Both);
+        self.socket.shutdown();
     }
 }
 
-#[cfg(test)]
+/// The connection itself, with a deadline on every read and a timeout on
+/// writes.
+#[cfg(not(windows))]
+mod conn {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+        path::Path,
+        time::Instant,
+    };
+
+    pub struct Conn(UnixStream);
+
+    impl Conn {
+        pub fn open(path: &Path) -> Option<Self> {
+            if !path.exists() {
+                return None;
+            }
+            let s = UnixStream::connect(path).ok()?;
+            s.set_write_timeout(Some(super::TIMEOUT)).ok()?;
+            Some(Self(s))
+        }
+
+        pub fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
+            self.0.write_all(buf)
+        }
+
+        pub fn read_exact(&mut self, buf: &mut [u8], deadline: Instant) -> std::io::Result<()> {
+            let left = deadline.saturating_duration_since(Instant::now()).max(std::time::Duration::from_millis(1));
+            self.0.set_read_timeout(Some(left))?;
+            self.0.read_exact(buf)
+        }
+
+        pub fn shutdown(&mut self) {
+            let _ = self.0.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+/// Named pipes have no read timeout: reads wait until `PeekNamedPipe` shows
+/// data, polling until the deadline.
+#[cfg(windows)]
+mod conn {
+    use std::{
+        fs::File,
+        io::{Read, Write},
+        os::windows::io::AsRawHandle,
+        path::Path,
+        time::{Duration, Instant},
+    };
+
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+
+    pub struct Conn(File);
+
+    impl Conn {
+        pub fn open(path: &Path) -> Option<Self> {
+            std::fs::OpenOptions::new().read(true).write(true).open(path).ok().map(Self)
+        }
+
+        pub fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
+            self.0.write_all(buf)
+        }
+
+        fn available(&self) -> std::io::Result<u32> {
+            let mut avail = 0u32;
+            // SAFETY: a valid pipe handle owned by `self.0`; only the
+            // available-bytes count is asked for.
+            let ok = unsafe {
+                PeekNamedPipe(
+                    self.0.as_raw_handle(),
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null_mut(),
+                    &mut avail,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == 0 { Err(std::io::Error::last_os_error()) } else { Ok(avail) }
+        }
+
+        pub fn read_exact(&mut self, buf: &mut [u8], deadline: Instant) -> std::io::Result<()> {
+            let mut done = 0;
+            while done < buf.len() {
+                let avail = self.available()? as usize;
+                if avail == 0 {
+                    if Instant::now() >= deadline {
+                        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                let want = avail.min(buf.len() - done);
+                let n = self.0.read(&mut buf[done..done + want])?;
+                if n == 0 {
+                    return Err(std::io::ErrorKind::UnexpectedEof.into());
+                }
+                done += n;
+            }
+            Ok(())
+        }
+
+        pub fn shutdown(&mut self) {}
+    }
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::net::UnixListener;
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
 
     fn frame(op: u32, v: &Value) -> Vec<u8> {
         let b = v.to_string();

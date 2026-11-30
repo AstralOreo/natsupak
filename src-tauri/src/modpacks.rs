@@ -126,8 +126,12 @@ async fn import_icon_url(
         .and_then(|h| h.icon_url)
 }
 
-/// The browser's download folder (`XDG_DOWNLOAD_DIR`, else ~/Downloads).
+/// The browser's download folder (`XDG_DOWNLOAD_DIR`, else ~/Downloads;
+/// `%USERPROFILE%\Downloads` on Windows).
 fn download_dir() -> PathBuf {
+    if cfg!(windows) {
+        return std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Downloads");
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)

@@ -273,7 +273,13 @@ impl Features {
 }
 
 /// Mojang's OS name for the running platform.
-pub const OS_NAME: &str = "linux";
+pub const OS_NAME: &str = if cfg!(windows) {
+    "windows"
+} else if cfg!(target_os = "macos") {
+    "osx"
+} else {
+    "linux"
+};
 
 /// Mojang's arch name for the running platform (`x86` means 32-bit only).
 pub fn os_arch() -> &'static str {

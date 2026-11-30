@@ -8,10 +8,12 @@ use std::{
     sync::Mutex,
 };
 
-use secret_service::{EncryptionType, SecretService};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    keyring,
+};
 
 // ---------------------------------------------------------------------------
 // accounts.json
@@ -140,66 +142,30 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, uuid: &str) -> impl Future<Output = Result<()>> + Send;
 }
 
-/// Freedesktop Secret Service (GNOME Keyring, KWallet, KeePassXC, …).
+/// The system keyring: Secret Service on Linux, DPAPI files on Windows
+/// (see `keyring.rs`).
 #[derive(Debug, Clone, Default)]
 pub struct KeyringStore;
 
-pub const KEYRING_APP: &str = "natsupak";
-
-fn attrs(uuid: &str) -> HashMap<&str, &str> {
-    HashMap::from([("application", KEYRING_APP), ("account", uuid)])
-}
-
-fn ks(e: secret_service::Error) -> Error {
-    Error::Keyring(e.to_string())
-}
+pub const KEYRING_APP: &str = keyring::APP;
 
 impl SecretStore for KeyringStore {
     async fn load(&self, uuid: &str) -> Result<Option<AccountSecrets>> {
-        let ss = SecretService::connect(EncryptionType::Dh).await.map_err(ks)?;
-        let found = ss.search_items(attrs(uuid)).await.map_err(ks)?;
-        let item = match (found.unlocked.first(), found.locked.first()) {
-            (Some(item), _) => item,
-            (None, Some(item)) => {
-                item.unlock().await.map_err(ks)?;
-                item
-            }
-            (None, None) => return Ok(None),
+        let Some(bytes) = keyring::load(&[("account", uuid)]).await? else {
+            return Ok(None);
         };
-        let bytes = item.get_secret().await.map_err(ks)?;
         serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(|e| Error::Keyring(format!("stored secret is unreadable: {e}")))
     }
 
     async fn save(&self, uuid: &str, username: &str, secrets: &AccountSecrets) -> Result<()> {
-        let ss = SecretService::connect(EncryptionType::Dh).await.map_err(ks)?;
-        let collection = match ss.get_default_collection().await {
-            Ok(c) => c,
-            Err(_) => ss.get_any_collection().await.map_err(ks)?,
-        };
-        collection.ensure_unlocked().await.map_err(ks)?;
         let payload = serde_json::to_vec(secrets).expect("secrets serialize");
-        collection
-            .create_item(
-                &format!("Natsupak: {username}"),
-                attrs(uuid),
-                &payload,
-                true,
-                "application/json",
-            )
-            .await
-            .map_err(ks)?;
-        Ok(())
+        keyring::save(&[("account", uuid)], &format!("Natsupak: {username}"), &payload, "application/json").await
     }
 
     async fn delete(&self, uuid: &str) -> Result<()> {
-        let ss = SecretService::connect(EncryptionType::Dh).await.map_err(ks)?;
-        let found = ss.search_items(attrs(uuid)).await.map_err(ks)?;
-        for item in found.unlocked.iter().chain(found.locked.iter()) {
-            item.delete().await.map_err(ks)?;
-        }
-        Ok(())
+        keyring::delete(&[("account", uuid)]).await
     }
 }
 

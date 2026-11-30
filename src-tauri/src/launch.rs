@@ -321,7 +321,8 @@ fn finish(
 }
 
 /// What finds a game again after Natsupak restarts. `ticks` is the process
-/// start time from `/proc/<pid>/stat`, so a reused pid is not mistaken for it.
+/// start time (`/proc/<pid>/stat` on Linux, the creation FILETIME on
+/// Windows), so a reused pid is not mistaken for it.
 #[derive(Serialize, Deserialize)]
 struct RunRecord {
     pid: u32,
@@ -362,6 +363,7 @@ impl RunRecord {
 
 /// The process start time (field 22 of `/proc/<pid>/stat`); `None` once it
 /// is gone or a zombie.
+#[cfg(not(windows))]
 fn proc_ticks(pid: u32) -> Option<u64> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let mut fields = stat[stat.rfind(')')? + 1..].split_whitespace();
@@ -369,6 +371,52 @@ fn proc_ticks(pid: u32) -> Option<u64> {
         return None;
     }
     fields.nth(18)?.parse().ok()
+}
+
+/// The process creation time; `None` once it has exited or is gone.
+#[cfg(windows)]
+fn proc_ticks(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, FILETIME, STILL_ACTIVE},
+        System::Threading::{GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    // SAFETY: the handle is checked, only read from and closed here.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        let mut code = 0u32;
+        let ok = GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user) != 0
+            && GetExitCodeProcess(h, &mut code) != 0
+            && code == STILL_ACTIVE as u32;
+        CloseHandle(h);
+        ok.then_some(((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64)
+    }
+}
+
+/// Ends an adopted game's process at once.
+#[cfg(not(windows))]
+async fn kill_pid(pid: u32) {
+    let _ = tokio::process::Command::new("kill").args(["-KILL", &pid.to_string()]).status().await;
+}
+
+#[cfg(windows)]
+async fn kill_pid(pid: u32) {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess},
+    };
+    // SAFETY: the handle is checked and closed here.
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !h.is_null() {
+            TerminateProcess(h, 1);
+            CloseHandle(h);
+        }
+    }
 }
 
 /// Picks up games that were started by an earlier Natsupak and still run.
@@ -446,10 +494,7 @@ async fn watch_adopted(app: AppHandle, inst: Instance, rec: RunRecord, record: P
             r = async { kill_rx.as_mut().unwrap().await }, if kill_rx.is_some() => {
                 kill_rx = None;
                 if r.is_ok() {
-                    let _ = tokio::process::Command::new("kill")
-                        .args(["-KILL", &rec.pid.to_string()])
-                        .status()
-                        .await;
+                    kill_pid(rec.pid).await;
                 }
             }
         }

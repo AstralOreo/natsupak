@@ -3,7 +3,6 @@
 
 use std::{
     collections::BTreeMap,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
@@ -12,14 +11,34 @@ use serde::Serialize;
 /// Where an executable named `name` would be found, like `which`. A name with
 /// a `/` is checked as a path.
 pub fn find_program(name: &str) -> Option<PathBuf> {
-    let executable = |p: &Path| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
-    if name.contains('/') {
+    if name.contains('/') || (cfg!(windows) && name.contains('\\')) {
         let p = PathBuf::from(name);
         return executable(&p).then_some(p);
     }
     std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(name))
+        .flat_map(|dir| candidates(&dir, name))
         .find(|p| executable(p))
+}
+
+#[cfg(unix)]
+fn executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn executable(p: &Path) -> bool {
+    p.is_file()
+}
+
+/// `dir/name`, plus `dir/name.exe` and the other `PATHEXT` endings on Windows.
+fn candidates(dir: &Path, name: &str) -> Vec<PathBuf> {
+    let mut out = vec![dir.join(name)];
+    if cfg!(windows) && Path::new(name).extension().is_none() {
+        let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        out.extend(exts.split(';').filter(|e| !e.is_empty()).map(|e| dir.join(format!("{name}{}", e.to_ascii_lowercase()))));
+    }
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -123,11 +142,24 @@ pub fn gpu_env(gpu: &Gpu) -> BTreeMap<String, String> {
 }
 
 /// Installed memory in MB (`MemTotal` in `/proc/meminfo`), if readable.
+#[cfg(not(windows))]
 pub fn total_memory_mb() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
     parse_mem_total(&text)
 }
 
+/// Installed memory in MB (`GlobalMemoryStatusEx`).
+#[cfg(windows)]
+pub fn total_memory_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: a zeroed MEMORYSTATUSEX with dwLength set is what the call expects.
+    let mut s: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    s.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    let ok = unsafe { GlobalMemoryStatusEx(&mut s) } != 0;
+    ok.then_some(s.ullTotalPhys / (1024 * 1024))
+}
+
+#[cfg_attr(windows, allow(dead_code))]
 fn parse_mem_total(text: &str) -> Option<u64> {
     let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
     let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
@@ -156,6 +188,7 @@ mod tests {
         assert_eq!(lookup(IDS, "0x1234", "0x0001"), (None, None));
     }
 
+    #[cfg(unix)]
     #[test]
     fn reads_hybrid_setup_from_sysfs() {
         let root = std::env::temp_dir().join(format!("natsu-gpu-{}", std::process::id()));
@@ -187,6 +220,7 @@ mod tests {
         std::fs::remove_dir_all(root).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn finds_programs() {
         assert!(find_program("sh").is_some());

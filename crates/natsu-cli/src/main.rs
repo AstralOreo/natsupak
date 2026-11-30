@@ -294,6 +294,9 @@ async fn account(auth: &Authenticator<KeyringStore>, command: AccountCmd) -> Res
             } else {
                 let login = auth.begin_browser_login().await?;
                 println!("Open this link to sign in (it should open by itself):\n{}", login.url);
+                #[cfg(windows)]
+                let _ = std::process::Command::new("explorer").arg(&login.url).spawn();
+                #[cfg(not(windows))]
                 let _ = std::process::Command::new("xdg-open").arg(&login.url).spawn();
                 println!("Waiting for you to finish signing in…");
                 auth.complete_browser_login(login).await?

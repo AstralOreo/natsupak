@@ -214,7 +214,8 @@ pub async fn import_icon(state: State<'_, AppState>, source: String) -> CmdResul
 
 /// `~/…` as the home folder (pasted paths often start that way).
 fn expand_home(path: &str) -> PathBuf {
-    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    match (path.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(path),
     }

@@ -142,12 +142,9 @@ pub async fn resolve_version(dl: &Downloader, data: &DataDir, id: &str) -> Resul
 fn link_client_jar(src: &Path, dest: &Path) -> Result<PathBuf> {
     // Linked already, or a copy of the same jar (the vanilla jar for a
     // given version never changes size without changing content).
-    let same = |a: &Path, b: &Path| {
-        use std::os::unix::fs::MetadataExt;
-        match (std::fs::metadata(a), std::fs::metadata(b)) {
-            (Ok(x), Ok(y)) => (x.ino() == y.ino() && x.dev() == y.dev()) || x.len() == y.len(),
-            _ => false,
-        }
+    let same = |a: &Path, b: &Path| match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(x), Ok(y)) => x.len() == y.len(),
+        _ => false,
     };
     if same(src, dest) {
         return Ok(dest.to_owned());

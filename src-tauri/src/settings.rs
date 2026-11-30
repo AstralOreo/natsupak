@@ -43,9 +43,18 @@ pub fn get_config(state: State<'_, AppState>) -> CmdResult<ConfigDto> {
     dto(&state)
 }
 
-/// Suggested data folder for first run: `$XDG_DATA_HOME/natsupak`.
+/// Suggested data folder for first run: `$XDG_DATA_HOME/natsupak`
+/// (`%APPDATA%\natsupak` on Windows).
 #[tauri::command]
 pub fn default_data_dir() -> String {
+    if cfg!(windows) {
+        return std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join("natsupak")
+            .to_string_lossy()
+            .into_owned();
+    }
     std::env::var_os("XDG_DATA_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)

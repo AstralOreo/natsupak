@@ -127,7 +127,14 @@ fn default_concurrency() -> usize {
 /// Config folder name.
 const APP_DIR: &str = "natsupak";
 
+/// `%APPDATA%` on Windows; `$XDG_CONFIG_HOME`, else `~/.config`, elsewhere.
 fn config_base() -> Result<PathBuf> {
+    if cfg!(windows) {
+        return std::env::var_os("APPDATA")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| Error::Invalid("APPDATA is not set".into()));
+    }
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)

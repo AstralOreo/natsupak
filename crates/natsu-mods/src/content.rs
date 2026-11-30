@@ -473,17 +473,29 @@ pub fn cache_path(data: &DataDir, sha1: &str) -> PathBuf {
 }
 
 /// Hard-links (or copies) a cached file to `dest`, replacing what's there.
-pub(crate) fn place(src: &Path, dest: &Path) -> Result<()> {
+#[cfg(unix)]
+fn same_file(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(a), Ok(b)) => a.ino() == b.ino() && a.dev() == b.dev(),
+        _ => false,
+    }
+}
+
+/// Windows renames onto a hard link of the same file without trouble, so
+/// there is nothing to detect.
+#[cfg(not(unix))]
+fn same_file(_: &Path, _: &Path) -> bool {
+    false
+}
+
+pub(crate) fn place(src: &Path, dest: &Path) -> Result<()> {
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
     }
     // Already a link to the cached file. (Renaming a link onto another link
     // of the same file is a no-op, so this must be checked up front.)
-    if let (Ok(a), Ok(b)) = (std::fs::metadata(src), std::fs::metadata(dest))
-        && a.ino() == b.ino()
-        && a.dev() == b.dev()
-    {
+    if same_file(src, dest) {
         return Ok(());
     }
     let tmp = dest.with_extension(TMP_EXT);

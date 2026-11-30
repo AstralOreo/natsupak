@@ -384,13 +384,17 @@ async fn run_processors(
         cp.extend(step.classpath.iter().map(|c| library_file(data, c)));
         let args: Vec<String> = step.args.iter().map(|a| expand(a, vars, data)).collect();
 
-        let out = tokio::process::Command::new(java)
-            .arg("-cp")
-            .arg(cp.join(":"))
+        let mut cmd = tokio::process::Command::new(java);
+        cmd.arg("-cp")
+            .arg(cp.join(natsu_core::launch::CLASSPATH_SEPARATOR))
             .arg(&main)
             .args(&args)
             .current_dir(work)
-            .stdin(std::process::Stdio::null())
+            .stdin(std::process::Stdio::null());
+        // No console window flashing up for each step.
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000);
+        let out = cmd
             .output()
             .await
             .map_err(|e| io_err(java, e))?;
