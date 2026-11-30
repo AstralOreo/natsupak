@@ -429,8 +429,13 @@ impl File {
             date_published: self.file_date.clone(),
             downloads: self.download_count,
             files: vec![VersionFile {
-                // Empty when the author turned off third-party downloads.
-                url: self.download_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_default(),
+                // The CDN path when the author turned off third-party
+                // downloads (user decision: download those anyway).
+                url: self
+                    .download_url
+                    .clone()
+                    .filter(|u| u.starts_with("https://"))
+                    .unwrap_or_else(|| crate::curseforge::cdn_url(self.id, &self.file_name)),
                 filename: self.file_name.clone(),
                 hashes: FileHashes {
                     sha1: self.sha1(),
@@ -728,7 +733,8 @@ mod tests {
         assert_eq!(v.game_versions, ["1.21.1"]);
         let file = v.primary_file().unwrap();
         assert_eq!(file.hashes.sha1, "1291977c6adf83781e8580c6bb7315e0322d7064");
-        assert!(file.url.is_empty(), "no URL when third-party downloads are off");
+        // Third-party downloads off: the CDN path instead.
+        assert_eq!(file.url, "https://edge.forgecdn.net/files/9877/477/sodium-fabric-0.8.14-mc1.21.1.jar");
         assert_eq!(v.dependencies[0].project_id.as_deref(), Some("curseforge:306612"));
         assert_eq!(v.dependencies[0].dependency_type, DependencyType::Required);
         assert_eq!(v.dependencies[1].dependency_type, DependencyType::Optional);

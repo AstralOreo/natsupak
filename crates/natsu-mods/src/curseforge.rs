@@ -29,7 +29,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 use crate::{
     catalog::Catalog,
     Modrinth, Target, content,
-    mrpack::{self, ExportReport, ImportReport, ManualFile},
+    mrpack::{self, ExportReport, ImportReport},
 };
 
 const API: &str = "https://api.curseforge.com";
@@ -73,6 +73,29 @@ impl CfFile {
     pub fn sha1(&self) -> Option<&str> {
         self.hashes.iter().find(|h| h.algo == 1).map(|h| h.value.as_str())
     }
+
+    /// The API's download URL, or the CDN one when the author turned off
+    /// third-party downloads (user decision: download those anyway).
+    pub fn url(&self) -> String {
+        self.download_url
+            .clone()
+            .filter(|u| u.starts_with("https://"))
+            .unwrap_or_else(|| cdn_url(self.id, &self.file_name))
+    }
+}
+
+/// Where CurseForge's CDN serves a file: `files/<id / 1000>/<id % 1000>/<name>`
+/// (the same path the API gives when downloads are allowed).
+pub fn cdn_url(file_id: u64, file_name: &str) -> String {
+    let mut name = String::new();
+    for b in file_name.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            name.push(b as char);
+        } else {
+            name.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!("https://edge.forgecdn.net/files/{}/{}/{name}", file_id / 1000, file_id % 1000)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -495,8 +518,7 @@ pub async fn import(
             overrides: f.overrides,
             skipped: Vec::new(),
             unavailable: f.unavailable,
-            manual: f.manual,
-            from_modrinth: f.from_modrinth,
+            manual: Vec::new(),
         }),
         Err(e) => {
             let _ = std::fs::remove_dir_all(&inst.dir);
@@ -521,46 +543,18 @@ async fn fill(
     let found: HashMap<u64, CfFile> = cf.files(&ids).await?.into_iter().map(|f| (f.id, f)).collect();
 
     let mut items = Vec::new();
-    // Files CurseForge will not hand out (the author disabled third-party
-    // downloads): (project id, file if known).
-    let mut missing: Vec<(u64, Option<&CfFile>)> = Vec::new();
+    // Files CurseForge did not describe (deleted, or a bad id): (project id).
+    let mut missing: Vec<u64> = Vec::new();
     for mf in &manifest.files {
-        match found.get(&mf.file_id) {
-            Some(f) => match f.download_url.as_deref().filter(|u| u.starts_with("https://")) {
-                Some(url) if safe_file_name(&f.file_name) => items.push(
-                    DownloadItem::new(url, mods_dir.join(&f.file_name))
-                        .sha1(f.sha1().map(str::to_owned))
-                        .size((f.file_length > 0).then_some(f.file_length)),
-                ),
-                _ => missing.push((mf.project_id, Some(f))),
-            },
-            None => missing.push((mf.project_id, None)),
+        match found.get(&mf.file_id).filter(|f| safe_file_name(&f.file_name)) {
+            Some(f) => items.push(
+                DownloadItem::new(f.url(), mods_dir.join(&f.file_name))
+                    .sha1(f.sha1().map(str::to_owned))
+                    .size((f.file_length > 0).then_some(f.file_length)),
+            ),
+            None => missing.push(mf.project_id),
         }
     }
-    // The very same file (same SHA-1) is often on Modrinth too, which does
-    // allow downloads: take it from there.
-    let sha1s: Vec<String> = missing.iter().filter_map(|(_, f)| (*f)?.sha1().map(str::to_owned)).collect();
-    let on_modrinth = mr.versions_by_hash(&sha1s).await.unwrap_or_default();
-    let mut from_modrinth = 0;
-    missing.retain(|(_, f)| {
-        let Some(f) = f else { return true };
-        let Some(sha1) = f.sha1() else { return true };
-        let file = on_modrinth
-            .get(sha1)
-            .and_then(|v| v.files.iter().find(|x| x.hashes.sha1.eq_ignore_ascii_case(sha1)));
-        match file {
-            Some(x) if x.url.starts_with("https://") && safe_file_name(&f.file_name) => {
-                items.push(
-                    DownloadItem::new(&x.url, mods_dir.join(&f.file_name))
-                        .sha1(Some(sha1.to_owned()))
-                        .size((x.size > 0).then_some(x.size)),
-                );
-                from_modrinth += 1;
-                false
-            }
-            _ => true,
-        }
-    });
     let downloaded = items.len();
     cf.downloader().download_all(items, progress).await?;
 
@@ -571,37 +565,20 @@ async fn fill(
     .await
     .map_err(|e| Error::Invalid(e.to_string()))??;
 
-    // Tell the user where to get the files CurseForge would not hand out.
+    // Tell the user which files CurseForge could not name.
     let mut unavailable = Vec::new();
-    let mut manual = Vec::new();
     if !missing.is_empty() {
-        let mut pids: Vec<u64> = missing.iter().map(|(p, _)| *p).collect();
-        pids.sort_unstable();
-        pids.dedup();
+        missing.sort_unstable();
+        missing.dedup();
         let projects: HashMap<u64, CfMod> =
-            cf.mods(&pids).await.unwrap_or_default().into_iter().map(|m| (m.id, m)).collect();
-        for (pid, file) in missing {
+            cf.mods(&missing).await.unwrap_or_default().into_iter().map(|m| (m.id, m)).collect();
+        for pid in missing {
             let p = projects.get(&pid);
-            let title = file
-                .map(|f| f.file_name.clone())
-                .or_else(|| p.map(|p| p.name.clone()))
-                .unwrap_or_else(|| format!("project {pid}"));
+            let title = p.map(|p| p.name.clone()).unwrap_or_else(|| format!("project {pid}"));
             let page = p
                 .and_then(|p| p.links.website_url.clone())
                 .unwrap_or_else(|| format!("https://www.curseforge.com/projects/{pid}"));
             unavailable.push(format!("{title} — {page}"));
-            if let Some(f) = file.filter(|f| safe_file_name(&f.file_name)) {
-                // The file's own download page, so one click fetches it.
-                let page = format!("{}/download/{}", page.trim_end_matches('/'), f.id);
-                manual.push(ManualFile {
-                    name: f.file_name.clone(),
-                    title: p.map(|p| p.name.clone()).unwrap_or_else(|| f.file_name.clone()),
-                    page,
-                    sha1: f.sha1().map(str::to_ascii_lowercase),
-                    size: f.file_length,
-                    folder: "mods".into(),
-                });
-            }
         }
     }
 
@@ -611,8 +588,6 @@ async fn fill(
         downloaded,
         overrides,
         unavailable,
-        manual,
-        from_modrinth,
     })
 }
 
@@ -620,8 +595,6 @@ struct Filled {
     downloaded: usize,
     overrides: usize,
     unavailable: Vec<String>,
-    manual: Vec<ManualFile>,
-    from_modrinth: usize,
 }
 
 /// The pack's CurseForge logo, found by the pack file's fingerprint (works
@@ -795,6 +768,16 @@ fn write_zip(out: &Path, manifest: &Manifest, entries: &[(String, PathBuf)]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cdn_urls() {
+        // Matches the API's own downloadUrl for a file it hands out.
+        assert_eq!(
+            cdn_url(9885462, "jei-26.3-neoforge-31.24.0.132.jar"),
+            "https://edge.forgecdn.net/files/9885/462/jei-26.3-neoforge-31.24.0.132.jar"
+        );
+        assert_eq!(cdn_url(4000012, "a b+c.jar"), "https://edge.forgecdn.net/files/4000/12/a%20b%2Bc.jar");
+    }
 
     #[test]
     fn murmur2_matches_reference() {

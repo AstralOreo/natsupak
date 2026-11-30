@@ -163,30 +163,4 @@ impl Catalog {
         }
         Ok(found)
     }
-
-    /// A download URL for a CurseForge file whose author turned off
-    /// third-party downloads: the identical file (same SHA-1) on Modrinth.
-    /// Otherwise an error that points to the page to download it by hand.
-    pub async fn fill_blocked_url(&self, version: &mut Version) -> Result<()> {
-        let Some(file) = version.files.iter_mut().find(|f| f.url.is_empty()) else {
-            return Ok(());
-        };
-        if !file.hashes.sha1.is_empty()
-            && let Ok(mut found) = self.modrinth.versions_by_hash(std::slice::from_ref(&file.hashes.sha1)).await
-            && let Some(v) = found.remove(&file.hashes.sha1)
-            && let Some(f) = v.files.iter().find(|f| f.hashes.sha1 == file.hashes.sha1)
-        {
-            file.url = f.url.clone();
-            return Ok(());
-        }
-        let page = match &self.curseforge {
-            Some(cf) => cf.file_page(&version.id).await,
-            None => None,
-        };
-        Err(Error::Invalid(format!(
-            "The author of {} allows downloads only on CurseForge's website. Download it from {} and add it to the instance yourself.",
-            file.filename,
-            page.as_deref().unwrap_or("curseforge.com")
-        )))
-    }
 }

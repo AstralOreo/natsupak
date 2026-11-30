@@ -36,9 +36,6 @@ export async function importModpack() {
     const r = await api.packImport(path);
     await app.refreshInstances();
     app.info(`Imported ${r.name}`, { label: "Open", run: () => app.openInstance(r.instance_id) });
-    if (r.from_modrinth > 0) {
-      app.info(`${r.from_modrinth} file(s) CurseForge does not hand out came from Modrinth instead`);
-    }
     if (r.manual.length > 0) {
       // CurseForge would not hand these out: the user clicks Download on each
       // page and the launcher picks the files up from the downloads folder.

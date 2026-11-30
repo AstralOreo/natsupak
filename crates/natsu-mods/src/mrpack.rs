@@ -218,9 +218,6 @@ pub struct ImportReport {
     /// The same files, for fetching them from the browser's downloads.
     #[serde(default)]
     pub manual: Vec<ManualFile>,
-    /// Files CurseForge would not hand out that came from Modrinth instead.
-    #[serde(default)]
-    pub from_modrinth: usize,
 }
 
 /// A file the user downloads in the browser; the launcher picks it up from
@@ -320,7 +317,6 @@ pub async fn import(
             skipped,
             unavailable: Vec::new(),
             manual: Vec::new(),
-            from_modrinth: 0,
         }),
         Err(e) => {
             let _ = std::fs::remove_dir_all(&inst.dir);

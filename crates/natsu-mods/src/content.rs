@@ -631,12 +631,6 @@ pub async fn install(
         plan.push((version, kind, dependency));
     }
 
-    // CurseForge files the author keeps off other apps: the same file from
-    // Modrinth, or an error naming the page to download it from.
-    for (v, _, _) in plan.iter_mut() {
-        mr.fill_blocked_url(v).await?;
-    }
-
     // Download into the shared cache, then place into the instance. Files
     // without a known SHA-1 (Gitea releases made by hand) go to a temporary
     // name first and are moved into the cache once hashed.

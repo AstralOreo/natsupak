@@ -304,8 +304,7 @@ async fn curseforge_pack_install(
 ) -> CmdResult<ImportReport> {
     let cat = state.catalog().await;
     let cf = cat.curseforge()?.clone();
-    let mut version = cat.version(version_id).await?;
-    cat.fill_blocked_url(&mut version).await?;
+    let version = cat.version(version_id).await?;
     let file = version
         .primary_file()
         .filter(|f| f.filename.ends_with(".zip"))

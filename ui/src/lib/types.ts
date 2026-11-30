@@ -438,8 +438,6 @@ export interface ImportReport {
   unavailable: string[];
   /** The same files, to pick up from the browser's downloads. */
   manual: ManualFile[];
-  /** Files CurseForge would not hand out that came from Modrinth instead. */
-  from_modrinth: number;
 }
 
 export interface ManualFile {
