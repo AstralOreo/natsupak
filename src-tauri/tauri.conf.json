@@ -35,6 +35,9 @@
     "longDescription": "Natsupak launches and manages Minecraft instances with Fabric, Quilt, Forge and NeoForge, Modrinth mods and modpacks.",
     "copyright": "Copyright (c) 2026 alexys. Unlicense (public domain).",
     "homepage": "https://gitea.natsuchan.net/alexys/Natsupak",
+    "windows": {
+      "nsis": { "installerIcon": "icons/icon.ico" }
+    },
     "linux": {
       "appimage": { "bundleMediaFramework": false }
     },
