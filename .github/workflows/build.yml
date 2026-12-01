@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to attach the packages to (empty: build only)
+        description: "Release tag to attach the packages to (empty = build only)"
         required: false
 
 permissions:
