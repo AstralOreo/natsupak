@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn resolves_legacy_natives_and_rules() {
         let version: VersionJson = serde_json::from_str(
-            r#"{"id":"t","mainClass":"M","libraries":[
+            &r#"{"id":"t","mainClass":"M","libraries":[
               {"name":"org.lwjgl.lwjgl:lwjgl-platform:2.9.0",
                "natives":{"linux":"natives-linux","osx":"natives-osx"},
                "extract":{"exclude":["META-INF/"]},
@@ -181,7 +181,9 @@ mod tests {
                "downloads":{"artifact":{"path":"a/mac.jar","url":"https://x/mac.jar"}}},
               {"name":"a:common:1","downloads":{"artifact":{"path":"a/common.jar","url":"https://x/common.jar"}}},
               {"name":"net.fabricmc:loader:0.1","url":"https://maven.fabricmc.net/"}
-            ]}"#,
+            ]}"#
+            // The running OS's natives (the test stands for any OS).
+            .replace(r#""natives":{"linux""#, &format!(r#""natives":{{"{OS_NAME}""#)),
         )
         .unwrap();
         let data = DataDir::new("/d");

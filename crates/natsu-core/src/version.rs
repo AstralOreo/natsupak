@@ -334,8 +334,9 @@ pub fn rules_allow(rules: &[Rule], features: &Features) -> bool {
 mod tests {
     use super::*;
 
+    /// "linux" in the tests stands for the OS running them.
     fn rules(json: &str) -> Vec<Rule> {
-        serde_json::from_str(json).unwrap()
+        serde_json::from_str(&json.replace("\"linux\"", &format!("\"{OS_NAME}\""))).unwrap()
     }
 
     #[test]
