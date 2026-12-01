@@ -61,9 +61,24 @@ for `target/release/natsupak`).
 cd ui && npm run tauri build    # Linux: AppImage, .deb, .rpm in target/release/bundle/
 ```
 
-Windows packages (NSIS `.exe` installer and `.msi`) are built by GitHub Actions
-(`.github/workflows/build.yml`) on every push to `main`, together with the Linux
-ones; download them from the run's artifacts. A `v*` tag also attaches them to a
-GitHub release. On Windows the config is `%APPDATA%\natsupak\config.toml` and the
-suggested data folder `%APPDATA%\natsupak`. Linux-only features (GTK theme
-colours, GPU selection, wrappers such as gamemoderun) do nothing there.
+Windows, cross-compiled on Linux with [cargo-xwin](https://github.com/rust-cross/cargo-xwin)
+(`cargo install --locked cargo-xwin`; it downloads Microsoft's CRT and SDK).
+Without rustup's Windows target, build the standard library from Rust's
+source (`rust-src` of the same rustc version):
+
+```sh
+cd ui
+RUSTC_BOOTSTRAP=1 CARGO_UNSTABLE_BUILD_STD=std,panic_abort \
+__CARGO_TESTS_ONLY_SRC_ROOT=<rust-src>/lib/rustlib/src/rust/library \
+npm run tauri -- build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle
+# → target/x86_64-pc-windows-msvc/release/natsupak.exe (portable; needs WebView2)
+```
+
+Drop `--no-bundle` to get the NSIS installer (needs `makensis`, AUR `nsis`). Tests
+run under Wine the same way: `cargo xwin test --target x86_64-pc-windows-msvc --workspace`
+with the same variables. GitHub Actions (`.github/workflows/build.yml`) also builds
+both systems on every push to `main` as a check.
+
+On Windows the config is `%APPDATA%\natsupak\config.toml` and the suggested data
+folder `%APPDATA%\natsupak`. Linux-only features (GTK theme colours, GPU selection,
+wrappers such as gamemoderun) do nothing there.

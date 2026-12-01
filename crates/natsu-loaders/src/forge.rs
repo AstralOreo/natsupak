@@ -450,15 +450,17 @@ mod tests {
         assert_eq!(expand("{SIDE}", &vars, &data), "client");
         assert_eq!(expand("--out={X}/a{MISSING}", &vars, &data), "--out=/x/a{MISSING}");
         assert_eq!(expand("'abc'", &vars, &data), "abc");
+        // Compared as paths: Windows joins with `\` (Java takes both).
+        let p = |s: String| PathBuf::from(s);
         assert_eq!(
-            expand("[net.minecraft:client:1.20.1-2023:slim]", &vars, &data),
-            "/d/Install/libraries/net/minecraft/client/1.20.1-2023/client-1.20.1-2023-slim.jar"
+            p(expand("[net.minecraft:client:1.20.1-2023:slim]", &vars, &data)),
+            p("/d/Install/libraries/net/minecraft/client/1.20.1-2023/client-1.20.1-2023-slim.jar".into())
         );
         assert_eq!(
-            data_value("[a.b:c:1@txt]", &data, Path::new("/w")),
-            "/d/Install/libraries/a/b/c/1/c-1.txt"
+            p(data_value("[a.b:c:1@txt]", &data, Path::new("/w"))),
+            p("/d/Install/libraries/a/b/c/1/c-1.txt".into())
         );
-        assert_eq!(data_value("/data/client.lzma", &data, Path::new("/w")), "/w/data/client.lzma");
+        assert_eq!(p(data_value("/data/client.lzma", &data, Path::new("/w"))), p("/w/data/client.lzma".into()));
     }
 
     #[test]
