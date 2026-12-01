@@ -1,7 +1,7 @@
 # Builds the desktop packages: Windows (.exe installer and .msi) and Linux
 # (AppImage, .deb, .rpm) and uploads them as workflow artifacts, as a check
 # that both systems build. Run it by hand with a release tag (e.g. v0.1.0) to
-# also attach the Windows installer, the AppImage, .deb, .rpm and SHA256SUMS
+# also attach the Windows installer, .msi and plain .exe, the AppImage, .deb, .rpm and SHA256SUMS
 # to that GitHub release.
 name: Build
 
@@ -91,6 +91,9 @@ jobs:
         run: |
           mkdir out
           cp "$(find art/natsupak-windows -name '*-setup.exe' | head -1)" out/
+          cp "$(find art/natsupak-windows -name '*.msi' | head -1)" out/
+          ver=$(ls out/*-setup.exe | sed -E 's/.*_([0-9.]+)_x64-setup.exe/\1/')
+          cp "$(find art/natsupak-windows -name natsupak.exe | head -1)" "out/Natsupak_${ver}_windows_x64.exe"
           for ext in AppImage deb rpm; do
             cp "$(find art/natsupak-linux -name "*.$ext" | head -1)" out/
           done
