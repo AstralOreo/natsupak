@@ -1,12 +1,18 @@
 # Builds the desktop packages: Windows (.exe installer and .msi) and Linux
 # (AppImage, .deb, .rpm) and uploads them as workflow artifacts, as a check
-# that both systems build. Releases are built locally and uploaded by hand.
+# that both systems build. Run it by hand with a release tag (e.g. v0.1.0) to
+# also attach the Windows installer, the AppImage, .deb, .rpm and SHA256SUMS
+# to that GitHub release.
 name: Build
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the packages to (empty: build only)
+        required: false
 
 permissions:
   contents: read
@@ -69,3 +75,29 @@ jobs:
             target/release/bundle/rpm/*.rpm
           if-no-files-found: error
 
+
+  release:
+    if: inputs.tag != ''
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+
+      - name: Collect release files
+        run: |
+          mkdir out
+          cp "$(find art/natsupak-windows -name '*-setup.exe' | head -1)" out/
+          for ext in AppImage deb rpm; do
+            cp "$(find art/natsupak-linux -name "*.$ext" | head -1)" out/
+          done
+          cd out && sha256sum * > SHA256SUMS.txt && ls -l
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "${{ inputs.tag }}" out/* --clobber
