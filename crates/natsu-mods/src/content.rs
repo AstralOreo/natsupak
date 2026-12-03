@@ -6,6 +6,11 @@
 //! the file is locked (no updates, no enabling/disabling, no removal). Files are
 //! stored once in `<data>/cache/content/<sha1>` and hard-linked into
 //! instances.
+//!
+//! What a file *is* depends only on its bytes, so the lookups are also kept
+//! launcher-wide by SHA-1 in `<data>/Downloads/content-ids.json`: a file
+//! already known from another instance (or from a lost `content.json`) is
+//! not asked about online again.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -29,6 +34,8 @@ use crate::{
 };
 
 const LOCK_FILE: &str = "content.json";
+/// The launcher-wide identity cache, in `<data>/Downloads` (`DataDir::cache`).
+const SHARED_FILE: &str = "content-ids.json";
 const DISABLED: &str = ".disabled";
 /// Extension of half-placed files; never listed as content.
 const TMP_EXT: &str = "natsu-tmp";
@@ -47,15 +54,25 @@ pub struct Target {
     pub game_dir: PathBuf,
     pub minecraft: String,
     pub loader: Option<LoaderKind>,
+    /// The launcher-wide identity cache file; `None` keeps lookups per instance.
+    pub shared: Option<PathBuf>,
 }
 
 impl Target {
     pub fn of(instance: &Instance) -> Self {
+        // Instances live in `<data>/Instances/<id>`; the cache in `<data>/Downloads`.
+        let shared = instance
+            .dir
+            .parent()
+            .filter(|p| p.ends_with("Instances"))
+            .and_then(Path::parent)
+            .map(|root| root.join("Downloads").join(SHARED_FILE));
         Self {
             instance_dir: instance.dir.clone(),
             game_dir: instance.game_dir(),
             minecraft: instance.config.minecraft_version.clone(),
             loader: instance.config.loader.as_ref().map(|l| l.kind),
+            shared,
         }
     }
 
@@ -146,6 +163,137 @@ impl Lock {
         let text = serde_json::to_vec_pretty(self).expect("lock serializes");
         std::fs::write(&tmp, text).map_err(|e| io(&tmp, e))?;
         std::fs::rename(&tmp, &path).map_err(|e| io(&path, e))
+    }
+}
+
+/// What the catalogs said about one file (by SHA-1), shared by all instances.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Identity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version_number: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    identified: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    env: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon_url: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    env_checked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cf_checked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    curseforge_id: Option<u64>,
+}
+
+impl Identity {
+    fn of(l: &LockEntry) -> Self {
+        Self {
+            project_id: l.project_id.clone(),
+            version_id: l.version_id.clone(),
+            version_number: l.version_number.clone(),
+            identified: l.identified,
+            env: l.env.clone(),
+            icon_url: l.icon_url.clone(),
+            env_checked: l.env_checked,
+            cf_checked: l.cf_checked,
+            curseforge_id: l.curseforge_id,
+        }
+    }
+
+    /// Worth keeping: some lookup has answered for this file.
+    fn known(&self) -> bool {
+        self.identified || self.env_checked || self.cf_checked || self.project_id.is_some()
+    }
+
+    /// Fills in what the instance has not looked up yet; never overrides
+    /// what the instance itself recorded (installs, its own lookups).
+    /// Returns whether anything changed.
+    fn adopt_into(&self, l: &mut LockEntry) -> bool {
+        let mut changed = false;
+        if l.project_id.is_none() && !l.identified && (self.identified || self.project_id.is_some()) {
+            l.identified = self.identified;
+            l.project_id = self.project_id.clone();
+            l.version_id = self.version_id.clone();
+            l.version_number = self.version_number.clone();
+            changed = true;
+        }
+        // Sides and icon belong to a project: only take them for the same one.
+        if !l.env_checked && self.env_checked && l.project_id == self.project_id {
+            l.env = self.env.clone();
+            l.icon_url = self.icon_url.clone().or(l.icon_url.take());
+            l.env_checked = true;
+            changed = true;
+        }
+        if !l.cf_checked && self.cf_checked {
+            l.cf_checked = true;
+            l.curseforge_id = self.curseforge_id;
+            if l.project_id.is_none() || l.project_id == self.project_id {
+                l.project_id = self.project_id.clone();
+                l.version_id = l.version_id.take().or(self.version_id.clone());
+                l.version_number = l.version_number.take().or(self.version_number.clone());
+                l.icon_url = l.icon_url.take().or(self.icon_url.clone());
+            }
+            changed = true;
+        }
+        changed
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Shared {
+    /// Key: SHA-1 of the file.
+    #[serde(default)]
+    files: BTreeMap<String, Identity>,
+}
+
+impl Shared {
+    fn load(path: Option<&Path>) -> Shared {
+        path.and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// Fills each lock entry from the cache; returns whether any changed.
+    fn adopt(path: Option<&Path>, lock: &mut Lock) -> bool {
+        if path.is_none() {
+            return false;
+        }
+        let shared = Shared::load(path);
+        let mut changed = false;
+        for l in lock.files.values_mut() {
+            if let Some(id) = shared.files.get(&l.sha1) {
+                changed |= id.adopt_into(l);
+            }
+        }
+        changed
+    }
+
+    /// Records what the lock knows. Best effort: it is only a cache, and a
+    /// write lost to another instance saving at the same time is asked again.
+    fn remember(path: Option<&Path>, lock: &Lock) {
+        let Some(path) = path else { return };
+        let mut shared = Shared::load(Some(path));
+        let mut changed = false;
+        for l in lock.files.values() {
+            let id = Identity::of(l);
+            if id.known() && shared.files.get(&l.sha1) != Some(&id) {
+                shared.files.insert(l.sha1.clone(), id);
+                changed = true;
+            }
+        }
+        if !changed {
+            return;
+        }
+        let Some(dir) = path.parent() else { return };
+        let tmp = path.with_extension("json.tmp");
+        let text = serde_json::to_vec(&shared).expect("cache serializes");
+        let _ = std::fs::create_dir_all(dir)
+            .and_then(|_| std::fs::write(&tmp, text))
+            .and_then(|_| std::fs::rename(&tmp, path));
     }
 }
 
@@ -243,7 +391,12 @@ pub async fn scan(mr: &Catalog, target: &Target) -> Result<Vec<Installed>> {
     let t = target.clone();
     let (mut items, mut lock) = tokio::task::spawn_blocking(move || {
         let mut lock = Lock::load(&t.instance_dir);
-        (scan_local(&t, &mut lock), lock)
+        let mut items = scan_local(&t, &mut lock);
+        // Files another instance already identified need no lookup.
+        if Shared::adopt(t.shared.as_deref(), &mut lock) {
+            items = scan_local(&t, &mut lock);
+        }
+        (items, lock)
     })
     .await
     .map_err(|e| Error::Invalid(e.to_string()))?;
@@ -275,6 +428,7 @@ pub async fn scan(mr: &Catalog, target: &Target) -> Result<Vec<Installed>> {
     }
     fill_env(mr, &mut lock, &mut items).await;
     lock.save(&target.instance_dir)?;
+    Shared::remember(target.shared.as_deref(), &lock);
     Ok(items)
 }
 
@@ -357,7 +511,9 @@ pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, item
             i.version_number = l.version_number.clone();
         }
     }
-    lock.save(&target.instance_dir)
+    lock.save(&target.instance_dir)?;
+    Shared::remember(target.shared.as_deref(), &lock);
+    Ok(())
 }
 
 /// "client", "server" or "both" from Modrinth's side fields.
@@ -1018,6 +1174,7 @@ mod tests {
             game_dir: "/i".into(),
             minecraft: mc.into(),
             loader,
+            shared: None,
         }
     }
 
@@ -1062,6 +1219,7 @@ mod tests {
             game_dir: dir.clone(),
             minecraft: "1.21.1".into(),
             loader: Some(LoaderKind::Fabric),
+            shared: None,
         };
         std::fs::create_dir_all(t.game_dir.join("mods")).unwrap();
         std::fs::write(t.game_dir.join("mods/a.jar"), b"hello").unwrap();
@@ -1084,6 +1242,54 @@ mod tests {
         assert!(remove(&t, "mods", "a.jar.disabled").is_err(), "locked files are not removed");
         set_locked(&t, "mods", "a.jar", false).unwrap();
         remove(&t, "mods", "a.jar.disabled").unwrap();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn shares_identities_by_sha1() {
+        let dir = std::env::temp_dir().join(format!("natsu-shared-{}", std::process::id()));
+        let cache = dir.join("Downloads").join(SHARED_FILE);
+        let inst = |name: &str| Target {
+            instance_dir: dir.join(name),
+            game_dir: dir.join(name),
+            minecraft: "1.21.1".into(),
+            loader: Some(LoaderKind::Fabric),
+            shared: Some(cache.clone()),
+        };
+        let (a, b) = (inst("a"), inst("b"));
+        for t in [&a, &b] {
+            std::fs::create_dir_all(t.game_dir.join("mods")).unwrap();
+            std::fs::write(t.game_dir.join("mods/x.jar"), b"same bytes").unwrap();
+        }
+
+        // Instance a looked the file up (and pinned it, which stays its own).
+        let mut lock = Lock::default();
+        scan_local(&a, &mut lock);
+        let l = lock.files.get_mut("mods/x.jar").unwrap();
+        (l.identified, l.project_id, l.version_number) = (true, Some("P".into()), Some("1.0".into()));
+        (l.env_checked, l.env, l.cf_checked, l.curseforge_id) = (true, Some("client".into()), true, Some(7));
+        l.pinned = true;
+        Shared::remember(a.shared.as_deref(), &lock);
+
+        // Instance b knows it without asking anyone.
+        let mut lock = Lock::default();
+        scan_local(&b, &mut lock);
+        assert!(Shared::adopt(b.shared.as_deref(), &mut lock));
+        let items = scan_local(&b, &mut lock);
+        assert_eq!(items[0].project_id.as_deref(), Some("P"));
+        assert_eq!(items[0].version_number.as_deref(), Some("1.0"));
+        assert_eq!(items[0].env.as_deref(), Some("client"));
+        assert_eq!(items[0].curseforge_id, Some(7));
+        assert!(!items[0].pinned, "pins are per instance");
+        let l = &lock.files["mods/x.jar"];
+        assert!(l.identified && l.env_checked && l.cf_checked, "nothing left to look up");
+        assert!(!Shared::adopt(b.shared.as_deref(), &mut lock), "adopting twice changes nothing");
+
+        // What an instance recorded itself wins over the cache.
+        let mut own = LockEntry { sha1: lock.files["mods/x.jar"].sha1.clone(), project_id: Some("Q".into()), ..Default::default() };
+        Identity::of(&lock.files["mods/x.jar"]).adopt_into(&mut own);
+        assert_eq!(own.project_id.as_deref(), Some("Q"));
+        assert_eq!(own.env, None, "sides of another project are not taken");
         std::fs::remove_dir_all(dir).ok();
     }
 }
@@ -1109,6 +1315,7 @@ mod cf_live {
             game_dir: root.join(name),
             minecraft: "1.21.1".into(),
             loader: Some(LoaderKind::Fabric),
+            shared: None,
         };
         let a = target("a");
         std::fs::create_dir_all(&a.game_dir).unwrap();

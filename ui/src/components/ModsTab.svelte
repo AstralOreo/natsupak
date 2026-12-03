@@ -1,17 +1,26 @@
 <script lang="ts" module>
-  import type { ContentUpdate, ModsList } from "../lib/types";
+  import type { ContentUpdate, InstalledContent, ModsList } from "../lib/types";
 
   // Update results per instance for this session (checked once on open).
   const updateCache = new Map<string, ContentUpdate[]>();
   // The last mod list per instance: shown at once on reopening while a fresh
   // read runs behind it.
   const listCache = new Map<string, ModsList>();
+  // Where each mod comes from, per instance: shown at once on reopening (no
+  // blank Source/Env columns) while the scan confirms it.
+  const trackedCache = new Map<string, Record<string, InstalledContent>>();
+
+  export type SortKey = "name" | "author" | "source" | "env" | "active";
+  // The column order chosen in the Mods table, kept for the session.
+  let lastSort: { key: SortKey; desc: boolean } | null = null;
 </script>
 
 <script lang="ts">
   import Select from "./Select.svelte";
   import {
     ArrowUp,
+    ChevronDown,
+    ChevronUp,
     Ellipsis,
     FolderOpen,
     LoaderCircle,
@@ -36,7 +45,7 @@
   import { loaderLabel } from "../lib/format";
   import { Selection } from "../lib/selection.svelte";
   import { app } from "../lib/store.svelte";
-  import type { InstalledContent, Instance, ModEntry, ModEnv } from "../lib/types";
+  import type { Instance, ModEntry, ModEnv } from "../lib/types";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import GiteaUploadDialog from "./GiteaUploadDialog.svelte";
   import { isCurseForge, isGitea } from "../lib/types";
@@ -49,12 +58,13 @@
   let error = $state<string | null>(null);
   let query = $state("");
   let filter = $state<Filter>("all");
+  let sort = $state<{ key: SortKey; desc: boolean } | null>(lastSort);
   const sel = new Selection();
   let pending = $state<Set<string>>(new Set());
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   /** Catalog identity, pin and lock per file name. */
-  let tracked = $state<Record<string, InstalledContent>>({});
-  let trackedLoaded = $state(false);
+  let tracked = $state<Record<string, InstalledContent>>(untrack(() => trackedCache.get(inst.id) ?? {}));
+  let trackedLoaded = $state(untrack(() => trackedCache.has(inst.id)));
   // The tab is re-created per instance ({#key inst.id}), so reading it once is right.
   let updates = $state<Record<string, ContentUpdate>>(
     untrack(() => Object.fromEntries((updateCache.get(inst.id) ?? []).map((u) => [u.file, u]))),
@@ -83,7 +93,9 @@
   async function loadTracked() {
     try {
       const all = await api.contentList(inst.id);
-      tracked = Object.fromEntries(all.filter((c) => c.folder === "mods").map((c) => [c.file, c]));
+      const mods = Object.fromEntries(all.filter((c) => c.folder === "mods").map((c) => [c.file, c]));
+      trackedCache.set(inst.id, mods);
+      tracked = mods;
       trackedLoaded = true;
     } catch {
       /* offline: identities stay unknown */
@@ -252,7 +264,48 @@
           m.authors.some((a) => a.toLowerCase().includes(q))),
     );
   });
-  let order = $derived(shown.map((m) => m.file));
+  // Header click: ascending, then descending, then the folder order again.
+  function sortBy(key: SortKey) {
+    sort = sort?.key !== key ? { key, desc: false } : sort.desc ? null : { key, desc: true };
+    lastSort = sort;
+  }
+
+  const envRank: Record<ModEnv, number> = { client: 0, server: 1, both: 2 };
+  const text = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
+  /** The sort value of a mod; null (nothing known) always goes last. */
+  function sortValue(m: ModEntry, key: SortKey): string | number | null {
+    const t = tracked[m.file];
+    switch (key) {
+      case "name":
+        return m.name;
+      case "author":
+        return m.authors[0] ?? null;
+      case "source": {
+        const s = sourceOf(t);
+        return s ? sourceLabel[s] : null;
+      }
+      case "env": {
+        const e = t?.env ?? m.env;
+        return e ? envRank[e] : null;
+      }
+      case "active":
+        return m.enabled ? 0 : 1;
+    }
+  }
+
+  let sorted = $derived.by(() => {
+    if (!sort) return shown;
+    const { key, desc } = sort;
+    return [...shown].sort((a, b) => {
+      const x = sortValue(a, key);
+      const y = sortValue(b, key);
+      if (x === null || y === null) return x === y ? text.compare(a.name, b.name) : x === null ? 1 : -1;
+      const c = typeof x === "number" && typeof y === "number" ? x - y : text.compare(String(x), String(y));
+      return (desc ? -c : c) || text.compare(a.name, b.name);
+    });
+  });
+  let order = $derived(sorted.map((m) => m.file));
   let allShownSelected = $derived(shown.length > 0 && shown.every((m) => sel.has(m.file)));
   let selectedMods = $derived(mods.filter((m) => sel.has(m.file)));
   let selectedUpdates = $derived(selectedMods.map((m) => updates[m.file]).filter((u) => u && !tracked[u.file]?.locked));
@@ -456,18 +509,32 @@
             <button class="btn ghost" onclick={() => sel.clear()}>Clear</button>
           </span>
         {:else}
-          <span role="columnheader" class="c-name">Name</span>
+          {#snippet sortHead(key: SortKey, label: string)}
+            <span
+              role="columnheader"
+              class="c-{key}"
+              aria-sort={sort?.key === key ? (sort.desc ? "descending" : "ascending") : "none"}
+            >
+              <button type="button" class="sort" class:on={sort?.key === key} onclick={() => sortBy(key)}>
+                {label}
+                {#if sort?.key === key}
+                  {#if sort.desc}<ChevronDown size={14} />{:else}<ChevronUp size={14} />{/if}
+                {/if}
+              </button>
+            </span>
+          {/snippet}
+          {@render sortHead("name", "Name")}
           <span role="columnheader" class="c-action">Action</span>
-          <span role="columnheader" class="c-author">Author</span>
-          <span role="columnheader" class="c-source">Source</span>
-          <span role="columnheader" class="c-env">Env</span>
-          <span role="columnheader" class="c-active">Active</span>
+          {@render sortHead("author", "Author")}
+          {@render sortHead("source", "Source")}
+          {@render sortHead("env", "Env")}
+          {@render sortHead("active", "Active")}
           <span role="columnheader"></span>
           <span role="columnheader"></span>
         {/if}
       </div>
 
-      {#each shown as m (m.file)}
+      {#each sorted as m (m.file)}
         {@const t = tracked[m.file]}
         {@const locked = !!t?.locked}
         {@const u = locked ? undefined : updates[m.file]}
@@ -849,6 +916,23 @@
     color: var(--text);
     font-size: 13px;
     font-weight: 600;
+  }
+
+  .sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .sort:hover,
+  .sort.on {
+    color: var(--accent);
   }
 
   .row.head:has(.bulk) {

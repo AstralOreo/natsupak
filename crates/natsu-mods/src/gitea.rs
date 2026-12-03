@@ -1268,6 +1268,7 @@ mod tests {
                 game_dir: dir.join("inst"),
                 minecraft: "1.21.1".into(),
                 loader: Some(natsu_core::instance::LoaderKind::Fabric),
+                shared: None,
             };
             let report = crate::content::install(
                 &cat,
