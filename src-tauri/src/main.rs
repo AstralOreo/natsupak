@@ -5,6 +5,7 @@
 
 mod accounts;
 mod curseforge;
+mod desktop;
 mod discord;
 mod discord_ipc;
 mod game;

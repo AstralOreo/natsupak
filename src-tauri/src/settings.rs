@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use natsu_core::{Downloader, manifest::fetch_manifest};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
 use crate::state::{AppState, CmdResult, err};
 
@@ -152,8 +151,7 @@ pub fn open_path(app: AppHandle, state: State<'_, AppState>, path: String) -> Cm
     if !target.canonicalize()?.starts_with(&root) {
         return err("Only paths inside the data folder can be opened");
     }
-    app.opener().open_path(path, None::<&str>)?;
-    Ok(())
+    Ok(crate::desktop::open(&app, &path)?)
 }
 
 #[tauri::command]
@@ -161,6 +159,5 @@ pub fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
     if !url.starts_with("https://") {
         return err("Only https links can be opened");
     }
-    app.opener().open_url(url, None::<&str>)?;
-    Ok(())
+    Ok(crate::desktop::open(&app, &url)?)
 }
