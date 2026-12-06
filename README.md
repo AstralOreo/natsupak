@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Natsupak: a Minecraft launcher for Linux and Windows" width="830">
+  <img src="docs/images/natsupak-banner.png" alt="Natsupak: a Minecraft launcher for Linux and Windows" width="830">
 </p>
 
 <p align="center">
