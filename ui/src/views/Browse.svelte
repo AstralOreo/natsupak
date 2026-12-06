@@ -151,6 +151,12 @@
     }
   });
 
+  // The search box has the cursor as soon as the page opens, so typing
+  // searches right away (CurseForge does the same).
+  function focusOnOpen(node: HTMLInputElement) {
+    node.focus({ preventScroll: true });
+  }
+
   function typed(v: string) {
     browse.query = v;
     clearTimeout(timer);
@@ -293,6 +299,7 @@
           <Search size={15} />
           <input
             value={browse.query}
+            use:focusOnOpen
             oninput={(e) => typed(e.currentTarget.value)}
             placeholder="Search {typeLabels[browse.type]?.plural.toLowerCase() ?? ''} on {sourceName}"
             aria-label="Search {sourceName}"
