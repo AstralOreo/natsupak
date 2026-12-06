@@ -1,6 +1,7 @@
 <script lang="ts">
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { ChevronLeft, Clock, Ellipsis, FolderOpen, Settings } from "@lucide/svelte";
+  import ConfigTab from "../components/ConfigTab.svelte";
   import Console from "../components/Console.svelte";
   import ContentTab from "../components/ContentTab.svelte";
   import ContextMenu, { type MenuItem } from "../components/ContextMenu.svelte";
@@ -27,6 +28,7 @@
     { id: "worlds", label: "Worlds" },
     { id: "screenshots", label: "Screenshots" },
     { id: "logs", label: "Logs" },
+    { id: "configs", label: "Configs" },
   ];
 
   let art = $derived(inst?.icon_path ? `${convertFileSrc(inst.icon_path)}?v=${inst.icon_version}` : null);
@@ -118,10 +120,12 @@
     </div>
 
     <!-- Logs and Mods scroll inside themselves, under their own toolbars. -->
-    <div class="panel" class:fixed={tab === "logs" || tab === "mods"} role="tabpanel" use:keepScroll={`instance:${inst.id}:${tab}`}>
+    <div class="panel" class:fixed={tab === "logs" || tab === "mods" || tab === "configs"} role="tabpanel" use:keepScroll={`instance:${inst.id}:${tab}`}>
       {#key inst.id}
         {#if tab === "mods"}
           <ModsTab {inst} />
+        {:else if tab === "configs"}
+          <ConfigTab {inst} />
         {:else if tab === "logs"}
           <Console {inst} />
         {:else if tab === "settings"}

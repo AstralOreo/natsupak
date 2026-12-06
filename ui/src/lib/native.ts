@@ -85,6 +85,11 @@ export function installNativeFeel() {
         if (e.altKey && e.key === "ArrowRight") window.dispatchEvent(new Event("app:forward"));
         // Lists (mods, instances) select all their items instead.
         if (e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey)) window.dispatchEvent(new Event("app:select-all"));
+        // The config editor saves and searches with the usual keys.
+        const k = e.key.toLowerCase();
+        if (k === "s" && (e.ctrlKey || e.metaKey) && !e.shiftKey) window.dispatchEvent(new Event("app:save"));
+        if (k === "f" && (e.ctrlKey || e.metaKey) && !e.shiftKey) window.dispatchEvent(new Event("app:find"));
+        if (k === "f3" || (k === "g" && (e.ctrlKey || e.metaKey))) window.dispatchEvent(new CustomEvent("app:find-next", { detail: e.shiftKey }));
       }
     },
     { capture: true },

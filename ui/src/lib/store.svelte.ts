@@ -31,6 +31,7 @@ export type InstanceTab =
   | "worlds"
   | "screenshots"
   | "logs"
+  | "configs"
   | "settings";
 
 export interface Route {

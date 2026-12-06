@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod configs;
 mod curseforge;
 mod desktop;
 mod discord;
@@ -97,6 +98,9 @@ fn main() {
             loaders::list_loader_versions,
             instances::list_content,
             mods::list_mods,
+            configs::config_list,
+            configs::config_read,
+            configs::config_write,
             mods::set_mod_enabled,
             gitea::gitea_status,
             gitea::gitea_save,

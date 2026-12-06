@@ -3,6 +3,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ConfigFile,
+  ConfigText,
   Category,
   ManualFile,
   GiteaPublish,
@@ -81,6 +83,11 @@ export const api = {
     invoke<LoaderVersion[]>("list_loader_versions", { kind, minecraft }),
   listContent: (id: string) => invoke<Content>("list_content", { id }),
   listMods: (id: string) => invoke<ModsList>("list_mods", { id }),
+  configList: (id: string) => invoke<ConfigFile[]>("config_list", { id }),
+  configRead: (id: string, path: string) => invoke<ConfigText>("config_read", { id, path }),
+  /** `expected`: the modification time it was opened with; null overwrites. Rejects with "changed-on-disk". */
+  configWrite: (id: string, path: string, text: string, expected: number | null) =>
+    invoke<number>("config_write", { id, path, text, expected }),
   setModEnabled: (id: string, file: string, enabled: boolean) =>
     invoke<string>("set_mod_enabled", { id, file, enabled }),
 

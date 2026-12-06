@@ -266,6 +266,20 @@ export interface ModEntry {
 
 export type ModEnv = "client" | "server" | "both";
 
+/** A file under the instance's `config/` or `defaultconfigs/` (src-tauri/src/configs.rs). */
+export interface ConfigFile {
+  /** Relative to the game folder, `/`-separated. */
+  path: string;
+  size: number;
+  /** Milliseconds since the epoch. */
+  modified: number;
+}
+
+export interface ConfigText {
+  text: string;
+  modified: number;
+}
+
 export interface ModsList {
   dir: string;
   mods: ModEntry[];
