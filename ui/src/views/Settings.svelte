@@ -11,6 +11,7 @@
   import GameSettings from "../components/GameSettings.svelte";
   import CurseForgeSettings from "../components/CurseForgeSettings.svelte";
   import GiteaSettings from "../components/GiteaSettings.svelte";
+  import UpdateSettings from "../components/UpdateSettings.svelte";
   import GameOptionsEditor from "../components/GameOptionsEditor.svelte";
   import { fromForm, toForm, type GameForm } from "../lib/gamesettings";
   import { changes, toUi } from "../lib/gameoptions";
@@ -35,7 +36,7 @@
   ];
   // Swatches: the GTK colors for "system", the brand palette otherwise.
   const builtIn = {
-    dark: ["#221715", "#2c1f1c", "#fbf1e8", "#f6c6b8"],
+    dark: ["#170f0e", "#261a18", "#fbf1e8", "#f6c6b8"],
     light: ["#fbf1e8", "#ffffff", "#3b2420", "#c0283a"],
   };
   let autoScheme = $derived<"dark" | "light">(theme.system?.scheme === "light" ? "light" : "dark");
@@ -256,6 +257,11 @@
         <span class="num count">{form.concurrency}</span>
       </div>
     </div>
+  </section>
+
+  <section>
+    <div class="set-head"><h2>Updates</h2></div>
+    <UpdateSettings />
   </section>
 
   <section>

@@ -12,6 +12,7 @@ import type {
   ManualFile,
   TaskDone,
   TaskProgress,
+  UpdateInfo,
 } from "./types";
 
 export type View =
@@ -67,6 +68,10 @@ function sameRoute(a: Route, b: Route): boolean {
 
 class AppStore {
   ready = $state(false);
+  /** The newest release on Gitea, once checked (Settings → Updates). */
+  update = $state<UpdateInfo | null>(null);
+  /** An update download is running. */
+  updating = $state(false);
   config = $state<Config | null>(null);
   instances = $state<Instance[]>([]);
   accounts = $state<AccountsFile>({ active: null, accounts: [] });
@@ -96,6 +101,41 @@ class AppStore {
       this.error(message(e));
     }
     this.ready = true;
+    if (this.config?.check_updates) this.checkUpdate(true);
+  }
+
+  /** Looks for a newer release on Gitea. `quiet`: no error toast, a toast only when one is found. */
+  async checkUpdate(quiet = false): Promise<UpdateInfo | null> {
+    try {
+      this.update = await api.checkUpdate();
+      if (quiet && this.update.available && !this.update.ready) {
+        this.info(`Natsupak ${this.update.latest} is available`, {
+          label: "View",
+          run: () => this.go({ view: "settings" }),
+        });
+      }
+      return this.update;
+    } catch (e) {
+      if (!quiet) this.error(`Update check failed: ${message(e)}`);
+      return null;
+    }
+  }
+
+  async installUpdate() {
+    if (this.updating) return;
+    this.updating = true;
+    try {
+      await api.installUpdate();
+      if (this.update) this.update = { ...this.update, ready: true };
+      this.info("Update downloaded. Restart Natsupak to use it.", {
+        label: "Restart",
+        run: () => api.restartToUpdate().catch((e) => this.error(message(e))),
+      });
+    } catch (e) {
+      if (message(e) !== "Cancelled") this.error(`Update failed: ${message(e)}`);
+    } finally {
+      this.updating = false;
+    }
   }
 
   async reload() {

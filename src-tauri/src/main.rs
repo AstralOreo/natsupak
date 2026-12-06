@@ -21,6 +21,7 @@ mod settings;
 mod state;
 mod system;
 mod theme;
+mod update;
 
 use natsu_core::config::Config;
 use tauri::Manager;
@@ -66,6 +67,10 @@ fn main() {
             settings::default_data_dir,
             settings::set_data_dir,
             settings::save_settings,
+            settings::set_check_updates,
+            update::check_update,
+            update::install_update,
+            update::restart_to_update,
             discord::discord_set_activity,
             discord::set_discord,
             settings::list_versions,

@@ -1,0 +1,281 @@
+//! Updates Natsupak itself from the releases on Gitea (user request,
+//! 2026-12-06).
+//!
+//! The newest release is compared with this build's version. How an update
+//! is applied depends on how Natsupak was installed:
+//! - AppImage: the new AppImage is downloaded next to the running one,
+//!   checked against the release's SHA256SUMS.txt and renamed over it; a
+//!   restart runs the new file.
+//! - Windows installer (an `uninstall.exe` next to the program): the new
+//!   setup program is downloaded, checked, and started on restart.
+//! - Anything else (.deb, .rpm, pacman, the portable exe, a dev build): the
+//!   release page is opened to download it by hand.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use natsu_core::Error;
+use natsu_download::DownloadItem;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, State};
+
+use crate::state::{AppState, CmdError, CmdResult};
+
+const LATEST: &str = "https://gitea.natsuchan.net/api/v1/repos/alexys/Natsupak/releases/latest";
+pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+
+/// The file to run on restart once an update has been downloaded.
+static PENDING: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    html_url: String,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize, Clone)]
+struct Asset {
+    name: String,
+    size: u64,
+    browser_download_url: String,
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Method {
+    Appimage,
+    Installer,
+    Manual,
+}
+
+#[derive(Serialize)]
+pub struct UpdateInfo {
+    current: String,
+    latest: String,
+    /// The release is newer than this build.
+    available: bool,
+    /// Release notes (Markdown).
+    notes: String,
+    /// The release page.
+    url: String,
+    published: Option<String>,
+    method: Method,
+    /// The file that would be downloaded (None for manual updates).
+    asset: Option<String>,
+    size: Option<u64>,
+    /// An update was downloaded and waits for a restart.
+    ready: bool,
+}
+
+/// `v1.2.3`, `1.2.3-beta` → [1, 2, 3].
+fn parse(v: &str) -> Vec<u64> {
+    let v = v.trim().trim_start_matches(['v', 'V']);
+    let v = v.split(['-', '+']).next().unwrap_or("");
+    v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
+}
+
+fn newer(latest: &str, current: &str) -> bool {
+    let (mut a, mut b) = (parse(latest), parse(current));
+    let n = a.len().max(b.len());
+    a.resize(n, 0);
+    b.resize(n, 0);
+    a > b
+}
+
+/// How this copy of Natsupak can update itself.
+fn method() -> Method {
+    if cfg!(target_os = "linux") && appimage_path().is_some() {
+        return Method::Appimage;
+    }
+    if cfg!(windows)
+        && std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|d| d.join("uninstall.exe").is_file()))
+            .unwrap_or(false)
+    {
+        return Method::Installer;
+    }
+    Method::Manual
+}
+
+fn appimage_path() -> Option<PathBuf> {
+    let p = PathBuf::from(std::env::var_os("APPIMAGE")?);
+    p.is_file().then_some(p)
+}
+
+fn pick(method: Method, assets: &[Asset]) -> Option<&Asset> {
+    let suffix = match method {
+        Method::Appimage => ".AppImage",
+        Method::Installer => "-setup.exe",
+        Method::Manual => return None,
+    };
+    assets.iter().find(|a| a.name.ends_with(suffix))
+}
+
+/// The SHA-256 listed for `name` in a `sha256sum` output.
+fn expected_sha(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let (hash, file) = line.split_once(char::is_whitespace)?;
+        (file.trim().trim_start_matches('*') == name).then(|| hash.trim().to_ascii_lowercase())
+    })
+}
+
+fn sha256_file(path: &Path) -> std::io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher)?;
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+async fn latest(state: &AppState) -> CmdResult<Release> {
+    Ok(state.dl().get_json::<Release>(LATEST).await.map_err(Error::from)?)
+}
+
+#[tauri::command]
+pub async fn check_update(state: State<'_, AppState>) -> CmdResult<UpdateInfo> {
+    let r = latest(&state).await?;
+    let method = method();
+    let asset = pick(method, &r.assets);
+    // Without a matching file (e.g. no AppImage in that release) it is a manual update.
+    let method = if asset.is_none() { Method::Manual } else { method };
+    Ok(UpdateInfo {
+        current: CURRENT.to_owned(),
+        latest: r.tag_name.trim_start_matches('v').to_owned(),
+        available: newer(&r.tag_name, CURRENT),
+        notes: r.body.unwrap_or_default(),
+        url: r.html_url,
+        published: r.published_at,
+        method,
+        asset: asset.map(|a| a.name.clone()),
+        size: asset.map(|a| a.size),
+        ready: PENDING.lock().unwrap().is_some(),
+    })
+}
+
+/// Downloads the update (shown in Downloads) and puts it in place. Restart
+/// with `restart_to_update` afterwards.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let r = latest(&state).await?;
+    if !newer(&r.tag_name, CURRENT) {
+        return Err(CmdError("Natsupak is already up to date.".into()));
+    }
+    let method = method();
+    let Some(asset) = pick(method, &r.assets).cloned() else {
+        return Err(CmdError("This copy of Natsupak can't update itself; download the new version from the release page.".into()));
+    };
+    let sums_url = r
+        .assets
+        .iter()
+        .find(|a| a.name == "SHA256SUMS.txt")
+        .map(|a| a.browser_download_url.clone())
+        .ok_or_else(|| CmdError("The release has no SHA256SUMS.txt, so the download can't be checked.".into()))?;
+    let sums = state.dl().get_bytes(&sums_url).await.map_err(Error::from)?;
+    let sha = expected_sha(&String::from_utf8_lossy(&sums), &asset.name)
+        .ok_or_else(|| CmdError(format!("SHA256SUMS.txt does not list {}.", asset.name)))?;
+
+    // AppImage: download next to the running file so the final rename stays
+    // on one file system. Installer: into the temp folder.
+    let (part, target) = match method {
+        Method::Appimage => {
+            let target = appimage_path().ok_or_else(|| CmdError("The AppImage was not found.".into()))?;
+            let dir = target.parent().unwrap_or(Path::new(".")).to_path_buf();
+            (dir.join(".natsupak-update.part"), target)
+        }
+        _ => {
+            let dir = std::env::temp_dir();
+            (dir.join(format!("{}.part", asset.name)), dir.join(&asset.name))
+        }
+    };
+    let _ = std::fs::remove_file(&part);
+
+    let dl = state.dl();
+    let title = format!("Natsupak {}", r.tag_name.trim_start_matches('v'));
+    let job_part = part.clone();
+    let job_target = target.clone();
+    crate::modrinth::run_task(&app, &state, "natsupak".into(), title, "Updating Natsupak", move |progress| async move {
+        let item = DownloadItem::new(asset.browser_download_url, &job_part).size(Some(asset.size));
+        dl.download_all(vec![item], Some(progress)).await?;
+        let at = |e: std::io::Error| Error::Io { path: job_part.clone(), source: e };
+        let got = {
+            let p = job_part.clone();
+            tokio::task::spawn_blocking(move || sha256_file(&p)).await.map_err(|e| Error::Invalid(e.to_string()))?.map_err(at)?
+        };
+        if got != sha {
+            let _ = std::fs::remove_file(&job_part);
+            return Err(Error::Invalid(format!("The download's SHA-256 does not match the release ({got} ≠ {sha}).")));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&job_part, std::fs::Permissions::from_mode(0o755)).map_err(at)?;
+        }
+        // On Linux a running AppImage can be replaced: it keeps the old file open.
+        std::fs::rename(&job_part, &job_target).map_err(at)?;
+        Ok(())
+    })
+    .await?;
+    *PENDING.lock().unwrap() = Some(target);
+    Ok(())
+}
+
+/// Starts the downloaded update and quits.
+#[tauri::command]
+pub fn restart_to_update(app: AppHandle) -> CmdResult<()> {
+    let Some(path) = PENDING.lock().unwrap().clone() else {
+        return Err(CmdError("No update has been downloaded.".into()));
+    };
+    let mut cmd = std::process::Command::new(&path);
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        if let Some(appdir) = std::env::var_os("APPDIR") {
+            crate::desktop::linux::clean_env(&mut cmd, &appdir.to_string_lossy());
+        }
+        // Its own process group, so it outlives this one.
+        cmd.process_group(0);
+    }
+    cmd.spawn().map_err(|e| CmdError(format!("Could not start {}: {e}", path.display())))?;
+    app.exit(0);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_versions() {
+        assert!(newer("v0.2.0", "0.1.2"));
+        assert!(newer("0.10.0", "0.9.9"));
+        assert!(newer("1.0", "0.9.9"));
+        assert!(!newer("v0.1.2", "0.1.2"));
+        assert!(!newer("v0.1.0", "0.1.2"));
+        assert!(!newer("0.2.0-beta", "0.2.0"));
+    }
+
+    #[test]
+    fn reads_sha256sums() {
+        let sums = "aa11  Natsupak_0.2.0_amd64.AppImage\nbb22 *Natsupak_0.2.0_x64-setup.exe\n";
+        assert_eq!(expected_sha(sums, "Natsupak_0.2.0_amd64.AppImage").as_deref(), Some("aa11"));
+        assert_eq!(expected_sha(sums, "Natsupak_0.2.0_x64-setup.exe").as_deref(), Some("bb22"));
+        assert_eq!(expected_sha(sums, "other"), None);
+    }
+
+    #[test]
+    fn picks_the_file_for_the_install_kind() {
+        let a = |n: &str| Asset { name: n.into(), size: 1, browser_download_url: String::new() };
+        let assets = [a("Natsupak_0.2.0_amd64.deb"), a("Natsupak_0.2.0_amd64.AppImage"), a("Natsupak_0.2.0_x64-setup.exe")];
+        assert_eq!(pick(Method::Appimage, &assets).unwrap().name, "Natsupak_0.2.0_amd64.AppImage");
+        assert_eq!(pick(Method::Installer, &assets).unwrap().name, "Natsupak_0.2.0_x64-setup.exe");
+        assert!(pick(Method::Manual, &assets).is_none());
+    }
+}

@@ -20,6 +20,8 @@ pub struct ConfigDto {
     discord_app_id: Option<String>,
     /// Whether presence can work at all (an app id is known).
     discord_available: bool,
+    /// Look for a newer Natsupak release at startup.
+    check_updates: bool,
 }
 
 fn dto(state: &AppState) -> CmdResult<ConfigDto> {
@@ -34,7 +36,18 @@ fn dto(state: &AppState) -> CmdResult<ConfigDto> {
             || crate::discord::DEFAULT_APP_ID.is_some(),
         discord_presence: c.discord_presence,
         discord_app_id: c.discord_app_id,
+        check_updates: c.check_updates,
     })
+}
+
+#[tauri::command]
+pub fn set_check_updates(state: State<'_, AppState>, enabled: bool) -> CmdResult<ConfigDto> {
+    {
+        let mut cfg = state.config.write().unwrap();
+        cfg.check_updates = enabled;
+        cfg.save()?;
+    }
+    dto(&state)
 }
 
 #[tauri::command]

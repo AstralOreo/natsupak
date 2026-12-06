@@ -1,7 +1,77 @@
-# Natsupak
+<p align="center">
+  <img src="docs/images/banner.png" alt="Natsupak: a Minecraft launcher for Linux and Windows" width="830">
+</p>
 
+<p align="center">
+  <a href="https://github.com/AstralOreo/natsupak/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AstralOreo/natsupak?style=flat-square&color=f6a1a8&label=release"></a>
+  <a href="https://github.com/AstralOreo/natsupak/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/AstralOreo/natsupak/build.yml?branch=main&style=flat-square&label=build"></a>
+  <img alt="Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-3b2420?style=flat-square">
+  <img alt="Rust and Tauri" src="https://img.shields.io/badge/made%20with-Rust%20%2B%20Tauri%20%2B%20Svelte-c0283a?style=flat-square">
+  <a href="LICENSE"><img alt="License: Unlicense" src="https://img.shields.io/badge/license-Unlicense-f6c6b8?style=flat-square"></a>
+</p>
 
-Private-use Minecraft launcher for Linux, with a Windows build. Design: [docs/SPEC.md](docs/SPEC.md). Publishing mods on Gitea: [docs/GITEA.md](docs/GITEA.md).
+<p align="center">
+  <b><a href="#download">Download</a></b> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#development">Development</a>
+</p>
+
+Natsupak is a Minecraft launcher made for private use, built in Rust with a
+Tauri desktop app. CachyOS/Arch is the main target, and there is a Windows
+build too. Its layout follows the CurseForge app, and its colours come from
+the Natsupak palette or from your GTK theme.
+
+## Features
+
+- **Instances**: vanilla, Fabric, Quilt, Forge and NeoForge, each with its own
+  folder, settings, icon and playtime. Group them into folders and show them as
+  tiles or a list.
+- **Mods from three sources**: Modrinth, CurseForge (with an API key) and your own
+  Gitea server. Search, view project pages, install with dependencies, and get
+  update checks. A mods table lets you enable, disable, pin and lock mods.
+- **Modpacks**: install Modrinth and CurseForge packs, import `.mrpack` and
+  CurseForge `.zip` files, and export to either format or a full zip.
+- **Microsoft sign-in**, with tokens kept in the system keyring (Secret Service
+  or Windows DPAPI).
+- **Launch settings**: global defaults with per-instance overrides for Java,
+  memory, wrappers (gamemoderun, …), GPU, environment and window size. Shared
+  `options.txt` defaults.
+- **Live logs**: a game console, and running games are found again after a
+  restart of the launcher.
+- **Discord Rich Presence** for the screen you're on and the game you play.
+- **Self-updating**: the AppImage and the Windows installer update themselves
+  from the Gitea releases, with each download checked against `SHA256SUMS.txt`.
+- **Native feel**: no browser menus or shortcuts, plus light/dark or GTK colours
+  and window transparency.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/instances.png" alt="My Instances: tiles with version and loader, group folders, sort and tile size" width="830">
+</p>
+<p align="center">
+  <img src="docs/images/home-light.png" alt="Home in the light palette: last played and recent instances" width="830">
+</p>
+
+## Download
+
+Get the newest version from the [releases](https://github.com/AstralOreo/natsupak/releases/latest)
+(also on [Gitea](https://gitea.natsuchan.net/alexys/Natsupak/releases)):
+
+| System | File |
+|---|---|
+| Any Linux | `Natsupak_<version>_amd64.AppImage` (updates itself) |
+| Debian, Ubuntu | `Natsupak_<version>_amd64.deb` |
+| Fedora, openSUSE | `Natsupak-<version>-1.x86_64.rpm` |
+| Arch, CachyOS | `packaging/arch/PKGBUILD` (`natsupak-git`), or the AppImage |
+| Windows 10/11 | `Natsupak_<version>_x64-setup.exe` (updates itself), `.msi`, or the portable `.exe` |
+
+Check downloads against `SHA256SUMS.txt`. The Windows files are unsigned, so
+SmartScreen warns the first time.
+
+More documentation: the design in [docs/SPEC.md](docs/SPEC.md), Microsoft sign-in
+setup in [docs/AZURE.md](docs/AZURE.md), and publishing mods on Gitea in [docs/GITEA.md](docs/GITEA.md).
 
 ## Development
 
@@ -82,3 +152,11 @@ both systems on every push to `main` as a check.
 On Windows the config is `%APPDATA%\natsupak\config.toml` and the suggested data
 folder `%APPDATA%\natsupak`. Linux-only features (GTK theme colours, GPU selection,
 wrappers such as gamemoderun) do nothing there.
+
+## License
+
+[Unlicense](LICENSE) (public domain). The bundled fonts (Fredoka, Lato,
+Montserrat) are under the SIL Open Font License; see
+[ui/src/assets/fonts/OFL.txt](ui/src/assets/fonts/OFL.txt). Minecraft is a
+trademark of Mojang/Microsoft; Natsupak is not affiliated with them, CurseForge
+or Modrinth.

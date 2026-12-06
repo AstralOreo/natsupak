@@ -23,6 +23,7 @@ import type {
   Account,
   AccountsFile,
   Config,
+  UpdateInfo,
   Content,
   ExportEntry,
   GameDefaults,
@@ -47,6 +48,10 @@ import type {
 
 export const api = {
   getConfig: () => invoke<Config>("get_config"),
+  setCheckUpdates: (enabled: boolean) => invoke<Config>("set_check_updates", { enabled }),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
+  restartToUpdate: () => invoke<void>("restart_to_update"),
   discordSetActivity: (presence: Presence | null) => invoke<void>("discord_set_activity", { presence }),
   setDiscord: (enabled: boolean, appId: string | null) => invoke<Config>("set_discord", { enabled, appId }),
   defaultDataDir: () => invoke<string>("default_data_dir"),

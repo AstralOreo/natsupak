@@ -20,6 +20,7 @@ natsu-theme.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
 # The XDG portal backend: file pickers come from the desktop (Dolphin on KDE setups) instead of a built-in GTK dialog.
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }

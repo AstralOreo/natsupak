@@ -120,6 +120,24 @@ export interface Config {
   discord_app_id: string | null;
   /** Presence can work (an application id is known). */
   discord_available: boolean;
+  /** Look for a newer Natsupak release at startup. */
+  check_updates: boolean;
+}
+
+/** The newest Natsupak release on Gitea (src-tauri/src/update.rs). */
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+  notes: string;
+  url: string;
+  published: string | null;
+  /** appimage/installer: updates itself; manual: download from the release page. */
+  method: "appimage" | "installer" | "manual";
+  asset: string | null;
+  size: number | null;
+  /** Downloaded, waiting for a restart. */
+  ready: boolean;
 }
 
 /** What Discord shows (see src-tauri/src/discord.rs). */

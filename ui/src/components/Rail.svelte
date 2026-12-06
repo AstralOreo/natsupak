@@ -2,7 +2,7 @@
   // The side rail, laid out like CurseForge's: Home and the game on top with a
   // "+" (new instance) below them, account, downloads and settings at the
   // bottom.
-  import { Download, LogIn, Plus, Settings } from "@lucide/svelte";
+  import { CircleArrowUp, Download, LogIn, Plus, Settings } from "@lucide/svelte";
   import { app, type View } from "../lib/store.svelte";
   import Avatar from "./Avatar.svelte";
   import NewInstanceDialog from "./NewInstanceDialog.svelte";
@@ -75,6 +75,18 @@
   </ul>
 
   <ul class="system">
+    {#if app.update?.available}
+      <li>
+        <button
+          class="sys new-update"
+          title={app.update.ready ? "Update downloaded: restart to use it" : `Natsupak ${app.update.latest} is available`}
+          aria-label="Update available"
+          onclick={() => app.go({ view: "settings" })}
+        >
+          <CircleArrowUp size={24} strokeWidth={1.6} />
+        </button>
+      </li>
+    {/if}
     <li>
       <button
         class="sys"
@@ -252,6 +264,15 @@
 
   .sys:hover {
     color: var(--text);
+  }
+
+  /* Like CurseForge's update button: the accent color. */
+  .sys.new-update {
+    color: var(--accent);
+  }
+
+  .sys.new-update:hover {
+    color: var(--accent-hover);
   }
 
   .sys.active {

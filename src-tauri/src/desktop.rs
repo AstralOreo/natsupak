@@ -26,7 +26,7 @@ pub fn open(app: &AppHandle, target: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
+pub mod linux {
     use std::process::{Command, Stdio};
 
     /// Variables the AppImage runtime sets only for itself.
@@ -35,6 +35,16 @@ mod linux {
     pub fn xdg_open(target: &str, appdir: &str) -> Result<(), String> {
         let mut cmd = Command::new("xdg-open");
         cmd.arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        clean_env(&mut cmd, appdir);
+        let mut child = cmd.spawn().map_err(|e| format!("Could not run xdg-open: {e}"))?;
+        // Reap it so it does not stay a zombie; xdg-open exits once the app is started.
+        std::thread::spawn(move || child.wait());
+        Ok(())
+    }
+
+    /// Removes the AppImage runtime's variables and path entries from `cmd`'s
+    /// environment, so it runs with the system's libraries.
+    pub fn clean_env(cmd: &mut Command, appdir: &str) {
         for (key, value) in std::env::vars_os() {
             let (Some(key), Some(value)) = (key.to_str(), value.to_str()) else { continue };
             if APPIMAGE_ONLY.contains(&key) {
@@ -46,10 +56,6 @@ mod linux {
                 if kept.is_empty() { cmd.env_remove(key) } else { cmd.env(key, kept) };
             }
         }
-        let mut child = cmd.spawn().map_err(|e| format!("Could not run xdg-open: {e}"))?;
-        // Reap it so it does not stay a zombie; xdg-open exits once the app is started.
-        std::thread::spawn(move || child.wait());
-        Ok(())
     }
 
     /// `value` without the `:`-separated entries inside `appdir`.

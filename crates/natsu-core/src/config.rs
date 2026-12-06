@@ -45,6 +45,9 @@ pub struct Config {
     /// token lives in the keyring, never here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gitea: Option<GiteaSource>,
+    /// Look for a newer Natsupak release (on Gitea) at startup.
+    #[serde(default = "yes")]
+    pub check_updates: bool,
 }
 
 /// A Gitea server whose repos tagged with `topic` are mods (one repo per
@@ -116,6 +119,7 @@ impl Default for Config {
             discord_presence: true,
             discord_app_id: None,
             gitea: None,
+            check_updates: true,
         }
     }
 }
