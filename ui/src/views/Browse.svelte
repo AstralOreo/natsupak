@@ -45,9 +45,11 @@
 
   const types: ProjectType[] = ["mod", "resourcepack", "shader", "modpack"];
   const sorts: { id: SortIndex; label: string }[] = [
+    // Popularity takes the place of Follows: on Modrinth and Gitea it is the
+    // follower count, on CurseForge (which has no follows) its own ranking.
     { id: "relevance", label: "Relevance" },
+    { id: "popularity", label: "Popularity" },
     { id: "downloads", label: "Downloads" },
-    { id: "follows", label: "Follows" },
     { id: "newest", label: "Newest" },
     { id: "updated", label: "Recently updated" },
   ];

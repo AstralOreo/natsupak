@@ -307,7 +307,7 @@ export interface SystemTheme {
 // Modrinth ------------------------------------------------------------------
 
 export type ProjectType = "mod" | "modpack" | "resourcepack" | "shader" | "datapack" | "plugin" | "other";
-export type SortIndex = "relevance" | "downloads" | "follows" | "newest" | "updated";
+export type SortIndex = "relevance" | "popularity" | "downloads" | "follows" | "newest" | "updated";
 
 export type Source = "modrinth" | "curseforge" | "gitea";
 

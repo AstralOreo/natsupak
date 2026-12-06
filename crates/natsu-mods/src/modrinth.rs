@@ -241,6 +241,10 @@ pub struct Category {
 pub enum SortIndex {
     #[default]
     Relevance,
+    /// Most popular first: CurseForge's own popularity ranking; Modrinth has
+    /// none, so its follower count (the closest it has); Gitea: followers,
+    /// then downloads.
+    Popularity,
     Downloads,
     Follows,
     Newest,
@@ -252,7 +256,7 @@ impl SortIndex {
         match self {
             Self::Relevance => "relevance",
             Self::Downloads => "downloads",
-            Self::Follows => "follows",
+            Self::Popularity | Self::Follows => "follows",
             Self::Newest => "newest",
             Self::Updated => "updated",
         }

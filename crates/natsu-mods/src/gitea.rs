@@ -784,6 +784,7 @@ impl Gitea {
             SortIndex::Relevance => hits.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.downloads.cmp(&a.1.downloads))),
             SortIndex::Downloads => hits.sort_by_key(|h| std::cmp::Reverse(h.1.downloads)),
             SortIndex::Follows => hits.sort_by_key(|h| std::cmp::Reverse(h.1.follows)),
+            SortIndex::Popularity => hits.sort_by_key(|h| std::cmp::Reverse((h.1.follows, h.1.downloads))),
             SortIndex::Newest | SortIndex::Updated => hits.sort_by_key(|h| newest(&h.1)),
         }
         let total = hits.len() as u32;

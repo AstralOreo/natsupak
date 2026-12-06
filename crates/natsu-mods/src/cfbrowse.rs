@@ -478,7 +478,7 @@ impl SearchQuery {
         // sort field the order is close to random. Popularity otherwise.
         let sort = match self.sort {
             SortIndex::Relevance if !self.query.is_empty() => 1,
-            SortIndex::Relevance | SortIndex::Follows => 2,
+            SortIndex::Relevance | SortIndex::Popularity | SortIndex::Follows => 2,
             SortIndex::Downloads => 6,
             SortIndex::Newest => 11,
             SortIndex::Updated => 3,
@@ -711,6 +711,16 @@ mod tests {
         );
         let plain = SearchQuery { offset: 99_999, ..Default::default() };
         assert!(plain.curseforge_path().ends_with("&sortField=2&sortOrder=desc&index=9980&pageSize=20"));
+    }
+
+    #[test]
+    fn popularity_uses_curseforge_popularity_even_with_text() {
+        let q = SearchQuery { query: "jei".into(), sort: SortIndex::Popularity, ..Default::default() };
+        assert!(q.curseforge_path().contains("&sortField=2&"));
+        let q = SearchQuery { sort: SortIndex::Popularity, ..Default::default() };
+        assert!(q.url().contains("&index=follows&"), "{}", q.url());
+        let parsed: SortIndex = serde_json::from_str("\"popularity\"").unwrap();
+        assert!(matches!(parsed, SortIndex::Popularity));
     }
 
     #[test]
