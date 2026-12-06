@@ -47,9 +47,11 @@
   }}
 >
   {#if layout === "grid"}
-    <!-- CurseForge's tile: square art, version boxes in the top corner, an
-         info strip over the bottom that slides up on hover to show Play. -->
+    <!-- CurseForge's tile: the full square art, version boxes in its top
+         corner, and a 72px info strip below it that slides up over the art on
+         hover to show Play. -->
     <div class="art"><InstanceIcon {inst} fill /></div>
+    <div class="strip-space" aria-hidden="true"></div>
     <div class="boxes">
       <span class="box num">{inst.config.minecraft_version}</span>
       {#if inst.config.loader}<span class="box">{loaderLabel(inst.config, false)}</span>{/if}
@@ -101,6 +103,8 @@
   /* Grid tile ------------------------------------------------------------ */
 
   .card.grid {
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     font-size: 14px;
     background: var(--surface);
@@ -117,6 +121,10 @@
 
   .card.grid:hover .art {
     opacity: 1;
+  }
+
+  .strip-space {
+    height: 72px;
   }
 
   .boxes {
@@ -205,11 +213,12 @@
     overflow: hidden;
   }
 
-  /* The Play row (50px + 9px gap) hangs below the edge until hovered. */
+  /* Name and subtitle fill the 72px strip; the 50px Play row hangs below
+     the edge until hovered. */
   .content {
     padding: 12px 12px 0;
     background: var(--surface);
-    transform: translateY(59px);
+    transform: translateY(50px);
     transition: transform 0.2s, background 0.15s;
   }
 
@@ -223,14 +232,14 @@
   h3 {
     color: var(--text);
     font-size: 16px;
-    line-height: 22px;
+    line-height: 24px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .sub {
-    margin: 2px 0 9px;
+    margin: 2px 0 14px;
     color: var(--text-dim);
     overflow: hidden;
     text-overflow: ellipsis;
