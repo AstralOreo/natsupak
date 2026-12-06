@@ -2657,7 +2657,7 @@ dependencies = [
 
 [[package]]
 name = "natsu-auth"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2675,7 +2675,7 @@ dependencies = [
 
 [[package]]
 name = "natsu-cli"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -2690,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "natsu-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "hex",
  "md-5",
@@ -2707,7 +2707,7 @@ dependencies = [
 
 [[package]]
 name = "natsu-download"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "bytes",
  "futures",
@@ -2722,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "natsu-loaders"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "natsu-core",
  "natsu-download",
@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "natsu-mods"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "futures",
@@ -2751,7 +2751,7 @@ dependencies = [
 
 [[package]]
 name = "natsu-theme"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "futures",
  "serde",
@@ -2761,7 +2761,7 @@ dependencies = [
 
 [[package]]
 name = "natsupak"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "image",
