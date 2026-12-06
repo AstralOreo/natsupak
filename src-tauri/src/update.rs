@@ -14,8 +14,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use natsu_core::Error;
-use natsu_download::DownloadItem;
+use natsu_core::{Downloader, Error};
+use natsu_download::{DownloadItem, ProgressFn};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, State};
@@ -138,6 +138,51 @@ async fn latest(state: &AppState) -> CmdResult<Release> {
     Ok(state.dl().get_json::<Release>(LATEST).await.map_err(Error::from)?)
 }
 
+/// The SHA-256 the release lists for `asset` in its SHA256SUMS.txt.
+async fn release_sha(dl: &Downloader, r: &Release, asset: &Asset) -> natsu_core::Result<String> {
+    let sums_url = r
+        .assets
+        .iter()
+        .find(|a| a.name == "SHA256SUMS.txt")
+        .map(|a| a.browser_download_url.clone())
+        .ok_or_else(|| Error::Invalid("The release has no SHA256SUMS.txt, so the download can't be checked.".into()))?;
+    let sums = dl.get_bytes(&sums_url).await?;
+    expected_sha(&String::from_utf8_lossy(&sums), &asset.name)
+        .ok_or_else(|| Error::Invalid(format!("SHA256SUMS.txt does not list {}.", asset.name)))
+}
+
+/// Downloads `asset` to `part`, checks its SHA-256, makes it executable and
+/// renames it to `target`.
+async fn fetch_verified(
+    dl: Downloader,
+    asset: Asset,
+    sha: String,
+    part: PathBuf,
+    target: PathBuf,
+    progress: Option<ProgressFn>,
+) -> natsu_core::Result<()> {
+    let _ = std::fs::remove_file(&part);
+    let item = DownloadItem::new(asset.browser_download_url, &part).size(Some(asset.size));
+    dl.download_all(vec![item], progress).await?;
+    let at = |e: std::io::Error| Error::Io { path: part.clone(), source: e };
+    let got = {
+        let p = part.clone();
+        tokio::task::spawn_blocking(move || sha256_file(&p)).await.map_err(|e| Error::Invalid(e.to_string()))?.map_err(at)?
+    };
+    if got != sha {
+        let _ = std::fs::remove_file(&part);
+        return Err(Error::Invalid(format!("The download's SHA-256 does not match the release ({got} ≠ {sha}).")));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).map_err(at)?;
+    }
+    // On Linux a running AppImage can be replaced: it keeps the old file open.
+    std::fs::rename(&part, &target).map_err(at)?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn check_update(state: State<'_, AppState>) -> CmdResult<UpdateInfo> {
     let r = latest(&state).await?;
@@ -171,15 +216,7 @@ pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> CmdRe
     let Some(asset) = pick(method, &r.assets).cloned() else {
         return Err(CmdError("This copy of Natsupak can't update itself; download the new version from the release page.".into()));
     };
-    let sums_url = r
-        .assets
-        .iter()
-        .find(|a| a.name == "SHA256SUMS.txt")
-        .map(|a| a.browser_download_url.clone())
-        .ok_or_else(|| CmdError("The release has no SHA256SUMS.txt, so the download can't be checked.".into()))?;
-    let sums = state.dl().get_bytes(&sums_url).await.map_err(Error::from)?;
-    let sha = expected_sha(&String::from_utf8_lossy(&sums), &asset.name)
-        .ok_or_else(|| CmdError(format!("SHA256SUMS.txt does not list {}.", asset.name)))?;
+    let sha = release_sha(&state.dl(), &r, &asset).await?;
 
     // AppImage: download next to the running file so the final rename stays
     // on one file system. Installer: into the temp folder.
@@ -194,32 +231,11 @@ pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> CmdRe
             (dir.join(format!("{}.part", asset.name)), dir.join(&asset.name))
         }
     };
-    let _ = std::fs::remove_file(&part);
-
     let dl = state.dl();
     let title = format!("Natsupak {}", r.tag_name.trim_start_matches('v'));
-    let job_part = part.clone();
     let job_target = target.clone();
-    crate::modrinth::run_task(&app, &state, "natsupak".into(), title, "Updating Natsupak", move |progress| async move {
-        let item = DownloadItem::new(asset.browser_download_url, &job_part).size(Some(asset.size));
-        dl.download_all(vec![item], Some(progress)).await?;
-        let at = |e: std::io::Error| Error::Io { path: job_part.clone(), source: e };
-        let got = {
-            let p = job_part.clone();
-            tokio::task::spawn_blocking(move || sha256_file(&p)).await.map_err(|e| Error::Invalid(e.to_string()))?.map_err(at)?
-        };
-        if got != sha {
-            let _ = std::fs::remove_file(&job_part);
-            return Err(Error::Invalid(format!("The download's SHA-256 does not match the release ({got} ≠ {sha}).")));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&job_part, std::fs::Permissions::from_mode(0o755)).map_err(at)?;
-        }
-        // On Linux a running AppImage can be replaced: it keeps the old file open.
-        std::fs::rename(&job_part, &job_target).map_err(at)?;
-        Ok(())
+    crate::modrinth::run_task(&app, &state, "natsupak".into(), title, "Updating Natsupak", move |progress| {
+        fetch_verified(dl, asset, sha, part, job_target, Some(progress))
     })
     .await?;
     *PENDING.lock().unwrap() = Some(target);
@@ -277,5 +293,29 @@ mod tests {
         assert_eq!(pick(Method::Appimage, &assets).unwrap().name, "Natsupak_0.2.0_amd64.AppImage");
         assert_eq!(pick(Method::Installer, &assets).unwrap().name, "Natsupak_0.2.0_x64-setup.exe");
         assert!(pick(Method::Manual, &assets).is_none());
+    }
+
+    /// Downloads the newest Gitea release's AppImage into a temp folder the
+    /// way an update does (SHA-256 from SHA256SUMS.txt, rename into place).
+    /// `cargo test -p natsupak update_live -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn update_live() {
+        let dl = Downloader::new(4).unwrap();
+        let r: Release = dl.get_json(LATEST).await.unwrap();
+        let asset = pick(Method::Appimage, &r.assets).cloned().expect("release has an AppImage");
+        let sha = release_sha(&dl, &r, &asset).await.unwrap();
+        let dir = std::env::temp_dir().join(format!("natsupak-update-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("Natsupak.AppImage");
+        std::fs::write(&target, b"old").unwrap();
+        fetch_verified(dl, asset.clone(), sha.clone(), dir.join(".natsupak-update.part"), target.clone(), None)
+            .await
+            .unwrap();
+        assert_eq!(sha256_file(&target).unwrap(), sha);
+        assert_eq!(std::fs::metadata(&target).unwrap().len(), asset.size);
+        assert!(!dir.join(".natsupak-update.part").exists());
+        println!("{} {} → {}", r.tag_name, asset.name, target.display());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
