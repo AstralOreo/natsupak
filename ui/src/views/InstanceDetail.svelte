@@ -117,7 +117,8 @@
       {/if}
     </div>
 
-    <div class="panel" class:fixed={tab === "logs"} role="tabpanel" use:keepScroll={`instance:${inst.id}:${tab}`}>
+    <!-- Logs and Mods scroll inside themselves, under their own toolbars. -->
+    <div class="panel" class:fixed={tab === "logs" || tab === "mods"} role="tabpanel" use:keepScroll={`instance:${inst.id}:${tab}`}>
       {#key inst.id}
         {#if tab === "mods"}
           <ModsTab {inst} />
@@ -311,10 +312,8 @@
   }
 
   .panel {
-    /* Sticky headers inside use it to sit flush under the tab strip. */
-    --panel-top: var(--s4);
     min-height: 0;
-    padding: var(--panel-top) var(--s5) var(--s5);
+    padding: var(--s4) var(--s5) var(--s5);
     overflow: auto;
   }
 

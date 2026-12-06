@@ -46,6 +46,7 @@
   import { api, message } from "../lib/api";
   import { loaderLabel } from "../lib/format";
   import { Selection } from "../lib/selection.svelte";
+  import { keepScroll } from "../lib/scroll";
   import { app } from "../lib/store.svelte";
   import type { Instance, ModEntry, ModEnv } from "../lib/types";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -494,7 +495,14 @@
       <button class="btn" onclick={() => list && openFolder(list.dir)}><FolderOpen size={15} /> Open mods folder</button>
     </div>
   {:else if list}
-    <div class="table" role="grid" aria-label="Installed mods" aria-multiselectable="true">
+    <!-- Only the list scrolls; the toolbar above and the column header stay. -->
+    <div
+      class="table"
+      role="grid"
+      aria-label="Installed mods"
+      aria-multiselectable="true"
+      use:keepScroll={`mods-list:${inst.id}`}
+    >
       <div class="row head" role="row">
         <span role="columnheader">
           <input
@@ -733,10 +741,14 @@
 </Modal>
 
 <style>
+  /* Fills the panel: the toolbar stays, the table scrolls under it. */
   .mods {
     display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
     align-content: start;
     gap: var(--s3);
+    height: 100%;
+    min-height: 0;
   }
 
   .toolbar {
@@ -786,6 +798,9 @@
      widths follow its defaults: selection 40px, Name 40fr, Action 122px,
      Author 14fr; Source is ours. */
   .table {
+    align-self: start;
+    max-height: 100%;
+    overflow: auto;
     background: var(--surface);
     font-size: 14px;
     line-height: 20px;
@@ -942,10 +957,9 @@
     background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   }
 
-  /* Glued to the tab strip: up through the panel's top padding. */
   .row.head {
     position: sticky;
-    top: calc(-1 * var(--panel-top, 0px));
+    top: 0;
     z-index: 2;
     min-height: 36px;
     border-bottom: 1px solid var(--bg);
