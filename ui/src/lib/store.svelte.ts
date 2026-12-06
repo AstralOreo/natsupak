@@ -105,15 +105,25 @@ class AppStore {
     if (this.config?.check_updates) this.checkUpdate(true);
   }
 
-  /** Looks for a newer release on Gitea. `quiet`: no error toast, a toast only when one is found. */
+  /** The startup announcement of a new version (UpdateAnnouncement.svelte). */
+  announce = $state(false);
+
+  /** A version the user chose to skip: not announced again. */
+  get skippedVersion(): string | null {
+    return localStorage.getItem("natsupak.skip-version");
+  }
+
+  skipVersion(v: string) {
+    localStorage.setItem("natsupak.skip-version", v);
+  }
+
+  /** Looks for a newer release on Gitea and GitHub. `quiet` (the startup
+   *  check): no error toast, and a new version is announced in a pop-up. */
   async checkUpdate(quiet = false): Promise<UpdateInfo | null> {
     try {
       this.update = await api.checkUpdate();
-      if (quiet && this.update.available && !this.update.ready) {
-        this.info(`Natsupak ${this.update.latest} is available`, {
-          label: "View",
-          run: () => this.go({ view: "settings" }),
-        });
+      if (quiet && this.update.available && !this.update.ready && this.update.latest !== this.skippedVersion) {
+        this.announce = true;
       }
       return this.update;
     } catch (e) {

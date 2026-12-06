@@ -39,7 +39,7 @@
 <div class="set-row end">
   <span class="name">
     Check for updates at startup
-    <span class="sub">Looks for a newer release on gitea.natsuchan.net.</span>
+    <span class="sub">Compares this version with the newest release on Gitea and GitHub and announces a new one.</span>
   </span>
   <input
     type="checkbox"

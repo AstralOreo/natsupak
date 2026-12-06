@@ -13,6 +13,7 @@
   // plain system menu). Keyboard: arrows, Home/End, Enter, Escape, type to jump.
   import { Check, ChevronDown } from "@lucide/svelte";
   import { tick } from "svelte";
+  import { scrimHandlers } from "../lib/dismiss";
 
   let {
     value = $bindable(""),
@@ -147,7 +148,7 @@
 
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="scrim" onclick={() => close(false)} oncontextmenu={(e) => (e.preventDefault(), close(false))}></div>
+  <div class="scrim" {...scrimHandlers(() => close(false))}></div>
   <div
     bind:this={list}
     class="popup"
@@ -169,7 +170,8 @@
         aria-selected={o.value === value}
         disabled={o.disabled}
         onmouseenter={() => (active = i)}
-        onclick={() => pick(o)}
+        onpointerup={(e) => e.button === 0 && pick(o)}
+        onclick={() => open && pick(o)}
       >
         <span class="check">{#if o.value === value}<Check size={14} />{/if}</span>
         <span class="label">

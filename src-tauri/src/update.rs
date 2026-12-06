@@ -1,7 +1,8 @@
-//! Updates Natsupak itself from the releases on Gitea (user request,
-//! 2026-12-06).
+//! Updates Natsupak itself from its releases (user request, 2026-12-06).
 //!
-//! The newest release is compared with this build's version. How an update
+//! Both release pages are asked, Gitea and GitHub; the newer release wins
+//! (Gitea on a tie, or when GitHub can't be reached) and is compared with
+//! this build's version. How an update
 //! is applied depends on how Natsupak was installed:
 //! - AppImage: the new AppImage is downloaded next to the running one,
 //!   checked against the release's SHA256SUMS.txt and renamed over it; a
@@ -23,12 +24,13 @@ use tauri::{AppHandle, State};
 use crate::state::{AppState, CmdError, CmdResult};
 
 const LATEST: &str = "https://gitea.natsuchan.net/api/v1/repos/alexys/Natsupak/releases/latest";
+const LATEST_GITHUB: &str = "https://api.github.com/repos/AstralOreo/natsupak/releases/latest";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// The file to run on restart once an update has been downloaded.
 static PENDING: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Release {
     tag_name: String,
     html_url: String,
@@ -38,6 +40,9 @@ struct Release {
     published_at: Option<String>,
     #[serde(default)]
     assets: Vec<Asset>,
+    /// "gitea" or "github"; set after reading.
+    #[serde(skip)]
+    source: &'static str,
 }
 
 #[derive(Deserialize, Clone)]
@@ -72,6 +77,8 @@ pub struct UpdateInfo {
     size: Option<u64>,
     /// An update was downloaded and waits for a restart.
     ready: bool,
+    /// Where the release was found: "gitea" or "github".
+    source: &'static str,
 }
 
 /// `v1.2.3`, `1.2.3-beta` → [1, 2, 3].
@@ -134,8 +141,23 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The newest release on Gitea and GitHub (asked at the same time).
 async fn latest(state: &AppState) -> CmdResult<Release> {
-    Ok(state.dl().get_json::<Release>(LATEST).await.map_err(Error::from)?)
+    let dl = state.dl();
+    let (gitea, github) = tokio::join!(dl.get_json::<Release>(LATEST), dl.get_json::<Release>(LATEST_GITHUB));
+    let gitea = gitea.map(|r| Release { source: "gitea", ..r });
+    let github = github.map(|r| Release { source: "github", ..r });
+    match (gitea, github) {
+        (Ok(a), Ok(b)) => Ok(choose(a, b)),
+        (Ok(a), Err(_)) => Ok(a),
+        (Err(_), Ok(b)) => Ok(b),
+        (Err(e), Err(_)) => Err(CmdError::from(Error::from(e))),
+    }
+}
+
+/// The newer of the two releases; Gitea when they are the same version.
+fn choose(gitea: Release, github: Release) -> Release {
+    if newer(&github.tag_name, &gitea.tag_name) { github } else { gitea }
 }
 
 /// The SHA-256 the release lists for `asset` in its SHA256SUMS.txt.
@@ -201,6 +223,7 @@ pub async fn check_update(state: State<'_, AppState>) -> CmdResult<UpdateInfo> {
         asset: asset.map(|a| a.name.clone()),
         size: asset.map(|a| a.size),
         ready: PENDING.lock().unwrap().is_some(),
+        source: r.source,
     })
 }
 
@@ -276,6 +299,21 @@ mod tests {
         assert!(!newer("v0.1.2", "0.1.2"));
         assert!(!newer("v0.1.0", "0.1.2"));
         assert!(!newer("0.2.0-beta", "0.2.0"));
+    }
+
+    #[test]
+    fn newer_release_site_wins() {
+        let r = |tag: &str, source| Release {
+            tag_name: tag.into(),
+            html_url: String::new(),
+            body: None,
+            published_at: None,
+            assets: vec![],
+            source,
+        };
+        assert_eq!(choose(r("v0.3.0", "gitea"), r("v0.3.0", "github")).source, "gitea");
+        assert_eq!(choose(r("v0.3.0", "gitea"), r("v0.3.1", "github")).source, "github");
+        assert_eq!(choose(r("v0.4.0", "gitea"), r("v0.3.1", "github")).source, "gitea");
     }
 
     #[test]

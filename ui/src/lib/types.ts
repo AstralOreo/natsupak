@@ -138,6 +138,8 @@ export interface UpdateInfo {
   size: number | null;
   /** Downloaded, waiting for a restart. */
   ready: boolean;
+  /** Where the newest release was found. */
+  source: "gitea" | "github";
 }
 
 /** What Discord shows (see src-tauri/src/discord.rs). */

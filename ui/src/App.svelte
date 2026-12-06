@@ -4,6 +4,7 @@
   import ManualDownloads from "./components/ManualDownloads.svelte";
   import InstanceContextMenu from "./components/InstanceContextMenu.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import UpdateAnnouncement from "./components/UpdateAnnouncement.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
   import TopBar from "./components/TopBar.svelte";
   import { api } from "./lib/api";
@@ -63,6 +64,7 @@
 <DeleteDialog />
 <ConfirmDialog />
 <ManualDownloads />
+<UpdateAnnouncement />
 <Toasts />
 
 <style>

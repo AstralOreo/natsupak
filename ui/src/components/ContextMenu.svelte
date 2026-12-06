@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import { ExternalLink } from "@lucide/svelte";
+  import { scrimHandlers } from "../lib/dismiss";
 
   let {
     x,
@@ -26,6 +27,14 @@
   }: { x: number; y: number; items: MenuItem[]; onclose: () => void } = $props();
 
   let menu: HTMLDivElement | undefined = $state();
+  // Chosen on release (see lib/dismiss.ts); the click that may follow is ignored.
+  let done = false;
+  function choose(item: MenuItem) {
+    if (done || item.disabled) return;
+    done = true;
+    onclose();
+    item.run();
+  }
 
   // Keep the menu inside the window.
   let pos = $derived.by(() => {
@@ -46,7 +55,7 @@
 />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="scrim" onclick={onclose} oncontextmenu={(e) => (e.preventDefault(), onclose())}></div>
+<div class="scrim" {...scrimHandlers(onclose)}></div>
 <div class="menu" role="menu" bind:this={menu} style:left="{pos.left}px" style:top="{pos.top}px">
   {#each items as item (item.label)}
     {#if item.divider}<hr />{/if}
@@ -54,10 +63,8 @@
       role="menuitem"
       class:danger={item.danger}
       disabled={item.disabled}
-      onclick={() => {
-        onclose();
-        item.run();
-      }}
+      onpointerup={(e) => e.button === 0 && choose(item)}
+      onclick={() => choose(item)}
     >
       {#if item.icon}<span class="ico"><item.icon size={17} strokeWidth={1.8} /></span>{/if}
       <span class="label">{item.label}</span>
