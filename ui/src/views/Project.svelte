@@ -142,9 +142,9 @@
 <div class="page">
   <div class="top">
     {#if origin}
-      <button class="back" onclick={() => app.openInstance(origin.id)}><ChevronLeft size={16} /> {origin.config.name}</button>
+      <button class="back" onclick={() => app.returnTo({ view: "instance", id: origin.id, tab: "mods" })}><ChevronLeft size={16} /> {origin.config.name}</button>
     {:else}
-      <button class="back" onclick={() => app.go({ view: "browse" })}><ChevronLeft size={16} /> Browse</button>
+      <button class="back" onclick={() => app.returnTo({ view: "browse" })}><ChevronLeft size={16} /> Browse</button>
     {/if}
   </div>
 

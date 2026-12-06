@@ -19,7 +19,6 @@
   import Select from "./Select.svelte";
   import {
     ArrowUp,
-    ChevronDown,
     ChevronUp,
     Ellipsis,
     FolderOpen,
@@ -520,16 +519,20 @@
               class="c-{key}"
               aria-sort={sort?.key === key ? (sort.desc ? "descending" : "ascending") : "none"}
             >
-              <button type="button" class="sort" class:on={sort?.key === key} onclick={() => sortBy(key)}>
+              <button
+                type="button"
+                class="sort"
+                class:up={sort?.key === key && !sort.desc}
+                class:down={sort?.key === key && sort.desc}
+                onclick={() => sortBy(key)}
+              >
                 {label}
-                {#if sort?.key === key}
-                  {#if sort.desc}<ChevronDown size={14} />{:else}<ChevronUp size={14} />{/if}
-                {/if}
+                <ChevronUp size={20} />
               </button>
             </span>
           {/snippet}
           {@render sortHead("name", "Name")}
-          <span role="columnheader" class="c-action">Action</span>
+          <span role="columnheader" class="c-action th">Action</span>
           {@render sortHead("author", "Author")}
           {@render sortHead("source", "Source")}
           {@render sortHead("env", "Env")}
@@ -603,7 +606,14 @@
               {:else}
                 <span class="name selectable" title={m.description ?? m.name}>{m.name}</span>
               {/if}
-              <span class="file faint" title="{m.file}{m.version ? ` · version ${m.version}` : ''}">{m.file}</span>
+              <span class="sub">
+                <span class="file" title="{m.file}{m.version ? ` · version ${m.version}` : ''}">{m.file}</span>
+                {#if u && !updating[m.file]}
+                  <button class="whatsnew" title="What's new in {u.latest.version_number}" onclick={() => (changelog = u)}>
+                    <ArrowUp size={12} />{u.latest.version_number}
+                  </button>
+                {/if}
+              </span>
             </span>
           </span>
           <span class="c-action" role="gridcell">
@@ -612,12 +622,7 @@
             {:else if locked}
               <span class="status dim" title="Locked: not updated, enabled, disabled or removed">Locked</span>
             {:else if u}
-              <button class="upd" title="Update to {u.latest.version_number}" onclick={() => update([u])}>
-                <ArrowUp size={12} /> Update
-              </button>
-              <button class="whatsnew faint" title="What's new in {u.latest.version_number}" onclick={() => (changelog = u)}>
-                {u.latest.version_number}
-              </button>
+              <button class="upd" title="Update to {u.latest.version_number}" onclick={() => update([u])}>Update</button>
             {:else if t?.pinned}
               <span class="status dim" title="Pinned: excluded from updates"><Pin size={11} /> Pinned</span>
             {:else if t?.curseforge_id && !t.project_id}
@@ -668,7 +673,7 @@
               aria-label="{m.enabled ? 'Disable' : 'Enable'} {m.name}"
             />
           </span>
-          <span role="gridcell">
+          <span role="gridcell" class="c-btn">
             <button
               class="btn ghost icon"
               disabled={locked}
@@ -679,7 +684,7 @@
               <Trash2 size={18} />
             </button>
           </span>
-          <span role="gridcell">
+          <span role="gridcell" class="c-btn">
             <button class="btn ghost icon" aria-label="More for {m.name}" onclick={(e) => more(e, m)}>
               <Ellipsis size={16} />
             </button>
@@ -743,7 +748,7 @@
     align-items: center;
     gap: var(--s2);
     width: min(280px, 100%);
-    height: 32px;
+    height: 36px;
     padding: 0 var(--s3);
     border-radius: var(--radius);
     background: var(--surface);
@@ -764,34 +769,46 @@
   }
 
   .toolbar :global(.select) {
-    height: 32px;
+    height: 36px;
     border: 0;
     background: var(--surface);
   }
 
+  /* CurseForge's installed-content table (.table-style): a 36px head band,
+     72px rows on the table surface, cells padded 16px 12px, no gaps. Column
+     widths follow its defaults: selection 40px, Name 40fr, Action 122px,
+     Author 14fr; Source is ours. */
   .table {
-    border-radius: var(--radius-lg);
     background: var(--surface);
-    overflow: hidden;
+    font-size: 14px;
+    line-height: 20px;
   }
 
   .row {
     display: grid;
-    /* Proportions of the reference layout: name ≈ half, then action,
-       author, env and active at about 1 : 3.5 : 2.5 : 2.5. */
-    grid-template-columns:
-      40px minmax(0, 9fr) minmax(104px, 1fr) minmax(0, 2.5fr) minmax(96px, 1.5fr) minmax(44px, 1.8fr)
-      minmax(56px, 2fr) 40px 36px;
+    grid-template-columns: 40px minmax(0, 40fr) 122px minmax(0, 14fr) 112px 72px 92px 44px 48px;
     align-items: center;
-    gap: var(--s3);
-    min-height: 76px;
+    min-height: 72px;
     cursor: default;
-    padding: var(--s2) var(--s3) var(--s2) var(--s2);
+    background: var(--surface);
+    transition: background-color 0.2s;
+  }
+
+  .row > span {
+    min-width: 0;
+    padding: 0 12px;
   }
 
   .row > span:first-child {
     display: grid;
     place-items: center;
+    padding: 0;
+  }
+
+  .row > .c-btn {
+    display: grid;
+    place-items: center;
+    padding: 0;
   }
 
   .lock {
@@ -821,7 +838,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
   }
 
   .c-env,
@@ -866,11 +882,10 @@
   }
 
   .c-action {
-    display: grid;
-    justify-items: start;
-    gap: 2px;
+    display: flex;
+    align-items: center;
     min-width: 0;
-    font-size: 13px;
+    color: var(--text);
   }
 
   .status {
@@ -879,13 +894,20 @@
     gap: 4px;
   }
 
+  /* The new version, under the file name; opens its changelog. */
   .whatsnew {
-    max-width: 100%;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    max-width: 50%;
     padding: 0;
     border: 0;
     background: transparent;
+    color: var(--accent);
     font: inherit;
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -893,7 +915,6 @@
   }
 
   .whatsnew:hover {
-    color: var(--text);
     text-decoration: underline;
   }
 
@@ -911,33 +932,81 @@
 
   .row.sel,
   .row.sel:hover:not(.head) {
-    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   }
 
   .row.head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     min-height: 36px;
-    padding-block: 0;
+    border-bottom: 1px solid var(--bg);
     background: var(--surface-2);
     color: var(--text);
-    font-size: 13px;
-    font-weight: 600;
+    font-weight: 700;
+    white-space: nowrap;
   }
 
-  .sort {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
+  .row.head > span:has(.sort) {
+    align-self: stretch;
     padding: 0;
+  }
+
+  .th {
+    line-height: 36px;
+  }
+
+  /* The whole header cell sorts; the arrow shows on hover and when active
+     (up = ascending), as in CurseForge. */
+  .sort {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 8px 28px 8px 12px;
     border: 0;
     background: none;
     color: inherit;
     font: inherit;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
     cursor: pointer;
+    transition: background-color 0.15s;
   }
 
-  .sort:hover,
-  .sort.on {
-    color: var(--accent);
+  .sort:hover {
+    background: var(--surface-3);
+  }
+
+  .sort :global(svg) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 5px;
+    margin: auto;
+    opacity: 0;
+    transition:
+      opacity 0.15s,
+      transform 0.15s;
+  }
+
+  .sort:hover :global(svg) {
+    opacity: 1;
+    transform: rotate(180deg);
+  }
+
+  .sort.up :global(svg) {
+    opacity: 1;
+  }
+
+  .sort.up:hover :global(svg) {
+    transform: rotate(0);
+  }
+
+  .sort.down :global(svg) {
+    opacity: 1;
+    transform: rotate(180deg);
   }
 
   .row.head:has(.bulk) {
@@ -946,6 +1015,7 @@
 
   .bulk {
     grid-column: 2 / -1;
+    padding: 0 12px 0 0 !important;
     display: flex;
     align-items: center;
     gap: var(--s1);
@@ -959,7 +1029,7 @@
   .mod {
     display: flex;
     align-items: center;
-    gap: var(--s4);
+    gap: 16px;
     min-width: 0;
   }
 
@@ -984,15 +1054,22 @@
     min-width: 0;
   }
 
-  .names > span {
+  .names > span,
+  .file {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .names > .sub {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
   .name {
-    font-weight: 600;
-    font-size: 13px;
+    color: var(--text);
+    font-weight: 700;
   }
 
   .pic-btn,
@@ -1017,8 +1094,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 600;
-    font-size: 13px;
+    color: var(--text);
+    font-weight: 700;
     text-align: left;
   }
 
@@ -1028,9 +1105,8 @@
   }
 
 
-
   .file {
-    font-size: 13px;
+    color: var(--text-faint);
   }
 
   /* Drawn here: WebKitGTK's native box grows but its tick does not. */
@@ -1041,10 +1117,13 @@
     width: 20px;
     height: 20px;
     margin: 0;
-    border: 0;
-    border-radius: 3px;
+    border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+    border-radius: 0;
     background: var(--surface-3);
     cursor: pointer;
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
   }
 
   .row input[type="checkbox"]:not(.switch):hover {
@@ -1053,7 +1132,14 @@
 
   .row input[type="checkbox"]:not(.switch):checked,
   .row input[type="checkbox"]:not(.switch):indeterminate {
+    border-color: var(--accent);
     background: var(--accent);
+  }
+
+  .row input[type="checkbox"]:not(.switch):checked:hover,
+  .row input[type="checkbox"]:not(.switch):indeterminate:hover {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
   }
 
   .row input[type="checkbox"]:not(.switch):checked::after,
@@ -1078,10 +1164,10 @@
   }
 
   .c-active .switch::after {
-    width: 18px;
-    height: 18px;
-    top: 3px;
-    left: 3px;
+    width: 16px;
+    height: 16px;
+    top: 4px;
+    left: 4px;
   }
 
   .c-active .switch:checked::after {
@@ -1091,22 +1177,22 @@
 
 
   .upd {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    max-width: 100%;
-    height: 20px;
-    padding: 0 var(--s2);
-    border: 0;
-    border-radius: 10px;
-    background: var(--accent);
-    color: var(--accent-ink);
-    font: inherit;
-    font-size: 11px;
-    font-weight: 600;
+    width: 100%;
+    height: 36px;
+    padding: 4px 14px;
+    border: 1px solid var(--accent);
+    border-radius: 0;
+    background: transparent;
+    color: var(--text);
+    font: 500 14px/24px var(--font-brand);
     white-space: nowrap;
     overflow: hidden;
     cursor: pointer;
+    transition: background-color 0.15s;
+  }
+
+  .upd:hover {
+    background: var(--accent-soft);
   }
 
 
@@ -1167,7 +1253,7 @@
 
   @media (max-width: 760px) {
     .row {
-      grid-template-columns: 40px minmax(0, 1fr) 104px 56px 40px 36px;
+      grid-template-columns: 40px minmax(0, 1fr) 122px 80px 44px 48px;
     }
 
     .c-author,

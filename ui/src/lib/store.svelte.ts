@@ -183,9 +183,12 @@ class AppStore {
 
   /** Pages behind and ahead of the current one (the top bar's arrows). */
   history = $state<{ back: Route[]; forward: Route[] }>({ back: [], forward: [] });
+  /** How the current page was reached; Back and Forward restore its scroll position. */
+  nav = $state<"push" | "back" | "forward">("push");
 
   go(route: Route) {
     if (sameRoute(route, this.route)) return;
+    this.nav = "push";
     this.history = { back: [...this.history.back, this.route].slice(-MAX_HISTORY), forward: [] };
     this.route = route;
   }
@@ -199,6 +202,14 @@ class AppStore {
     return r.view !== "instance" || this.instances.some((i) => i.id === r.id);
   }
 
+  /** Returns to a page: through history when it is the previous one, so
+   *  it comes back where it was left; otherwise opens it. */
+  returnTo(route: Route) {
+    const prev = this.history.back.at(-1);
+    if (prev && prev.view === route.view && prev.id === route.id) this.goBack();
+    else this.go(route);
+  }
+
   canGoBack = $derived(this.history.back.some((r) => this.#reachable(r)));
   canGoForward = $derived(this.history.forward.some((r) => this.#reachable(r)));
 
@@ -208,6 +219,7 @@ class AppStore {
       const r = back.pop()!;
       if (!this.#reachable(r) || sameRoute(r, this.route)) continue;
       this.history = { back, forward: [this.route, ...this.history.forward] };
+      this.nav = "back";
       this.route = r;
       return;
     }
@@ -219,6 +231,7 @@ class AppStore {
       const r = forward.shift()!;
       if (!this.#reachable(r) || sameRoute(r, this.route)) continue;
       this.history = { back: [...this.history.back, this.route], forward };
+      this.nav = "forward";
       this.route = r;
       return;
     }

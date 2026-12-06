@@ -39,6 +39,7 @@
   import { api } from "../lib/api";
   import { browse, installable, typeLabels } from "../lib/browse.svelte";
   import { agoIso, compact, loaderLabel } from "../lib/format";
+  import { keepScroll } from "../lib/scroll";
   import { app } from "../lib/store.svelte";
   import { isCurseForge, isGitea, type ProjectType, type SearchHit, type SortIndex } from "../lib/types";
 
@@ -122,7 +123,7 @@
   $effect(() => {
     void [browse.source, browse.type, browse.categories.length, browse.sort, browse.targetId, browse.loaders.length, browse.gameVersion];
     void browse.categories.join();
-    untrack(() => browse.search());
+    untrack(() => browse.searchIfChanged());
   });
   $effect(() => {
     void browse.targetId;
@@ -316,7 +317,7 @@
       {/if}
 
       <!-- Only the results scroll; the type tabs and toolbar stay put. -->
-      <div class="scroll">
+      <div class="scroll" use:keepScroll={"browse"}>
       {#if browse.error}
         <div class="empty">
           <PackageSearch size={40} strokeWidth={1.3} />

@@ -97,8 +97,18 @@ class BrowseStore {
     }
   }
 
+  /** The query of the shown results, so returning to Browse keeps them. */
+  #shown = "";
+
+  /** Searches unless the results already shown are for the same query. */
+  searchIfChanged() {
+    if (this.hits.length && !this.error && JSON.stringify(this.query_(0)) === this.#shown) return;
+    this.search();
+  }
+
   async search(more = false) {
     const seq = ++this.#seq;
+    if (!more) this.#shown = JSON.stringify(this.query_(0));
     this.loading = true;
     this.error = null;
     try {

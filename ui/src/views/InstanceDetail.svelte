@@ -10,6 +10,7 @@
   import PlayButton from "../components/PlayButton.svelte";
   import { deleteInstance, openFolder } from "../lib/actions";
   import { ago, hue, loaderLabel, playtime } from "../lib/format";
+  import { keepScroll } from "../lib/scroll";
   import { app, type InstanceTab } from "../lib/store.svelte";
   import InstanceSettings from "./InstanceSettings.svelte";
 
@@ -116,7 +117,7 @@
       {/if}
     </div>
 
-    <div class="panel" class:fixed={tab === "logs"} role="tabpanel">
+    <div class="panel" class:fixed={tab === "logs"} role="tabpanel" use:keepScroll={`instance:${inst.id}:${tab}`}>
       {#key inst.id}
         {#if tab === "mods"}
           <ModsTab {inst} />
