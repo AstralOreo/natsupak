@@ -935,9 +935,10 @@
     background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   }
 
+  /* Glued to the tab strip: up through the panel's top padding. */
   .row.head {
     position: sticky;
-    top: 0;
+    top: calc(-1 * var(--panel-top, 0px));
     z-index: 2;
     min-height: 36px;
     border-bottom: 1px solid var(--bg);

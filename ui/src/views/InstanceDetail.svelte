@@ -311,8 +311,10 @@
   }
 
   .panel {
+    /* Sticky headers inside use it to sit flush under the tab strip. */
+    --panel-top: var(--s4);
     min-height: 0;
-    padding: var(--s4) var(--s5) var(--s5);
+    padding: var(--panel-top) var(--s5) var(--s5);
     overflow: auto;
   }
 
