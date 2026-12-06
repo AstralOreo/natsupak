@@ -9,6 +9,9 @@
   // Where each mod comes from, per instance: shown at once on reopening (no
   // blank Source/Env columns) while the scan confirms it.
   const trackedCache = new Map<string, Record<string, InstalledContent>>();
+  // Search text and Show filter per instance, given back when the list is
+  // returned to with Back/Forward (e.g. after opening a mod's page).
+  const viewCache = new Map<string, { query: string; filter: string }>();
 
   export type SortKey = "name" | "author" | "source" | "env" | "active";
   // The column order chosen in the Mods table, kept for the session.
@@ -55,8 +58,12 @@
 
   let list = $state<ModsList | null>(untrack(() => listCache.get(inst.id) ?? null));
   let error = $state<string | null>(null);
-  let query = $state("");
-  let filter = $state<Filter>("all");
+  const kept = untrack(() => (app.nav === "push" ? undefined : viewCache.get(inst.id)));
+  let query = $state(kept?.query ?? "");
+  let filter = $state<Filter>((kept?.filter as Filter | undefined) ?? "all");
+  $effect(() => {
+    viewCache.set(inst.id, { query, filter });
+  });
   let sort = $state<{ key: SortKey; desc: boolean } | null>(lastSort);
   const sel = new Selection();
   let pending = $state<Set<string>>(new Set());
