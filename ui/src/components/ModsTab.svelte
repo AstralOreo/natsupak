@@ -294,7 +294,7 @@
     }
   }
 
-  let sorted = $derived.by(() => {
+  let ordered = $derived.by(() => {
     if (!sort) return shown;
     const { key, desc } = sort;
     return [...shown].sort((a, b) => {
@@ -304,6 +304,11 @@
       const c = typeof x === "number" && typeof y === "number" ? x - y : text.compare(String(x), String(y));
       return (desc ? -c : c) || text.compare(a.name, b.name);
     });
+  });
+  // Mods with an update (not locked) always come first, in the chosen order.
+  let sorted = $derived.by(() => {
+    const hasUpdate = (m: ModEntry) => !!updates[m.file] && !tracked[m.file]?.locked;
+    return [...ordered.filter(hasUpdate), ...ordered.filter((m) => !hasUpdate(m))];
   });
   let order = $derived(sorted.map((m) => m.file));
   let allShownSelected = $derived(shown.length > 0 && shown.every((m) => sel.has(m.file)));
