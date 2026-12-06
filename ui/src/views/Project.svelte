@@ -10,9 +10,9 @@
     Heart,
     LoaderCircle,
     MessageCircle,
-    X,
   } from "@lucide/svelte";
   import InstallTargetDialog from "../components/InstallTargetDialog.svelte";
+  import Lightbox from "../components/Lightbox.svelte";
   import Markdown from "../components/Markdown.svelte";
   import { api, message } from "../lib/api";
   import { browse, installable, modLoaders, typeLabels } from "../lib/browse.svelte";
@@ -29,7 +29,7 @@
   let error = $state<string | null>(null);
   let tab = $state<Tab>("description");
   let onlyCompatible = $state(true);
-  let lightbox = $state<string | null>(null);
+  let lightbox = $state<number | null>(null);
   let pickerOpen = $state(false);
 
   let target = $derived(browse.target);
@@ -232,8 +232,8 @@
         <Markdown text={project.body || project.description} />
       {:else if tab === "gallery"}
         <div class="gallery">
-          {#each project.gallery as g (g.url)}
-            <button class="shot" onclick={() => (lightbox = g.url)} title={g.title ?? ""}>
+          {#each project.gallery as g, i (g.url)}
+            <button class="shot" onclick={() => (lightbox = i)} title={g.title ?? ""}>
               <img src={g.url} alt={g.title ?? ""} loading="lazy" />
               {#if g.title}<span>{g.title}</span>{/if}
             </button>
@@ -297,12 +297,11 @@
   {/if}
 </div>
 
-{#if lightbox}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="lightbox" onclick={() => (lightbox = null)}>
-    <img src={lightbox} alt="" />
-    <button class="btn icon close" aria-label="Close"><X size={18} /></button>
-  </div>
+{#if project}
+  <Lightbox
+    images={project.gallery.map((g) => ({ src: g.url, title: g.title, caption: g.description }))}
+    bind:index={lightbox}
+  />
 {/if}
 
 <InstallTargetDialog
@@ -310,7 +309,6 @@
   project={project ? { id: project.id, title: project.title, type: project.project_type, loaders: project.loaders } : null}
 />
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && (lightbox = null)} />
 
 <style>
   .page {
@@ -590,29 +588,6 @@
     object-fit: cover;
     border-radius: var(--radius);
     background: var(--surface-2);
-  }
-
-  .lightbox {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    display: grid;
-    place-items: center;
-    padding: var(--s6);
-    background: rgb(0 0 0 / 0.85);
-    cursor: zoom-out;
-  }
-
-  .lightbox img {
-    max-width: 100%;
-    max-height: 100%;
-    border-radius: var(--radius);
-  }
-
-  .close {
-    position: absolute;
-    top: var(--s4);
-    right: var(--s4);
   }
 
   .empty {

@@ -5,7 +5,9 @@
   import { browse } from "../lib/browse.svelte";
   import { api, message } from "../lib/api";
   import { ago, bytes } from "../lib/format";
+  import { app } from "../lib/store.svelte";
   import type { Content, FileEntry, Instance } from "../lib/types";
+  import Lightbox from "./Lightbox.svelte";
 
   type ContentKind = "resourcepacks" | "shaders" | "worlds" | "screenshots";
 
@@ -73,6 +75,10 @@
   });
 
   const secs = (e: FileEntry) => Math.floor(e.modified / 1000);
+  // Screenshots open in the app's viewer (arrows between them); "Open" there
+  // hands one to the desktop's image viewer.
+  let shots = $derived(shown.slice(0, 120));
+  let viewing = $state<number | null>(null);
 </script>
 
 <svelte:window onfocus={load} />
@@ -107,14 +113,19 @@
     </div>
   {:else if content && kind === "screenshots"}
     <div class="shots">
-      {#each shown.slice(0, 120) as s (s.path)}
-        <button class="shot" title="{s.name}, {bytes(s.size)}" onclick={() => api.openPath(s.path)}>
+      {#each shots as s, i (s.path)}
+        <button class="shot" title="{s.name}, {bytes(s.size)}" onclick={() => (viewing = i)}>
           <img src={convertFileSrc(s.path)} alt={s.name} loading="lazy" />
           <span class="cap">{ago(secs(s))}</span>
         </button>
       {/each}
     </div>
     {#if shown.length > 120}<p class="faint">Showing the newest 120 of {shown.length}.</p>{/if}
+    <Lightbox
+      images={shots.map((s) => ({ src: convertFileSrc(s.path), title: s.name, caption: `${ago(secs(s))} · ${bytes(s.size)}` }))}
+      bind:index={viewing}
+      onopen={(i) => api.openPath(shots[i].path).catch((e) => app.error(message(e)))}
+    />
   {:else if content}
     <div class="table" role="table" aria-label={meta.noun}>
       <div class="row head" role="row">
