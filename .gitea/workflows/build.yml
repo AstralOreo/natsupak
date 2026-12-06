@@ -1,0 +1,55 @@
+# Gitea Actions (the self-hosted runner "natsu" next to Gitea): builds
+# and tests the Linux packages on every push to main and keeps the AppImage,
+# .deb and .rpm as run artifacts. Gitea reads this folder instead of
+# .github/workflows, which stays GitHub's (Linux + Windows, release uploads).
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    env:
+      TAURI_APP_PATH: ../src-tauri
+      TAURI_FRONTEND_PATH: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm file
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      - name: Tests
+        run: cargo test --workspace
+
+      - name: UI check
+        working-directory: ui
+        run: npm run check
+
+      - name: Build packages
+        working-directory: ui
+        run: npx tauri build
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: natsupak-linux
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
