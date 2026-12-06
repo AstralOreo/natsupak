@@ -87,13 +87,27 @@ class BrowseStore {
     };
   }
 
-  /** Shows the source switch when Gitea or CurseForge is configured. */
+  /** Set once the user picks a source; until then CurseForge is the default when it has a key. */
+  #picked = false;
+
+  /** The user's own choice of source, kept for the session. */
+  pickSource(s: Source) {
+    this.#picked = true;
+    this.source = s;
+  }
+
+  /** Shows the source switch when Gitea or CurseForge is configured, and
+   *  makes CurseForge the default source (user decision, 2026-12-06). */
   async checkSources() {
     const [gitea, cf] = await Promise.allSettled([api.giteaStatus(), api.curseforgeStatus()]);
     this.giteaEnabled = gitea.status === "fulfilled" && !!gitea.value.url;
     this.curseforgeEnabled = cf.status === "fulfilled" && cf.value.has_key;
     if ((this.source === "gitea" && !this.giteaEnabled) || (this.source === "curseforge" && !this.curseforgeEnabled)) {
       this.source = "modrinth";
+    }
+    if (!this.#picked && this.curseforgeEnabled && this.source !== "curseforge") {
+      this.categories = [];
+      this.source = "curseforge";
     }
   }
 

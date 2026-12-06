@@ -114,7 +114,7 @@
     if (browse.source === s) return;
     // Category names differ between sources.
     browse.categories = [];
-    browse.source = s;
+    browse.pickSource(s);
   }
   let canInstall = $derived(installable.includes(browse.type));
 
@@ -289,8 +289,8 @@
             onchange={(v) => setSource(v as Source)}
             label="Source"
             options={[
-              { value: "modrinth", label: "Modrinth" },
               ...(browse.curseforgeEnabled ? [{ value: "curseforge", label: "CurseForge" }] : []),
+              { value: "modrinth", label: "Modrinth" },
               ...(browse.giteaEnabled ? [{ value: "gitea", label: "Gitea" }] : []),
             ]}
           />

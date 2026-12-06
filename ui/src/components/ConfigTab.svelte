@@ -640,6 +640,8 @@
     display: grid;
     align-content: center;
     justify-items: center;
+    max-width: none;
+    margin: 0;
     gap: var(--s2);
     padding: var(--s6);
     color: var(--text-dim);
