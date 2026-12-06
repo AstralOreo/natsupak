@@ -43,17 +43,20 @@ export function themeVars(t: SystemTheme): Record<string, string> {
 
   if (t.bg && t.fg) {
     const { bg, fg } = t;
+    // Same layering as NextForge's GTK mode: the window color for the page,
+    // the card color for the side rail and cards, steps toward the text
+    // color for hovers and active items.
     const surface = t.card && t.card !== bg ? t.card : dark ? mix(fg, bg, 6) : mix("#fff", bg, 70);
     Object.assign(v, {
       "--bg": bg,
-      "--rail": dark ? mix("#000", bg, 32) : mix(fg, bg, 6),
+      "--rail": dark ? surface : mix(fg, bg, 6),
       "--surface": surface,
-      "--surface-2": mix(fg, surface, dark ? 7 : 6),
-      "--surface-3": mix(fg, surface, dark ? 14 : 12),
-      "--border": mix(fg, bg, dark ? 11 : 13),
+      "--surface-2": mix(fg, surface, 8),
+      "--surface-3": mix(fg, surface, 14),
+      "--border": mix(fg, bg, dark ? 16 : 13),
       "--text": fg,
-      "--text-dim": mix(fg, bg, 68),
-      "--text-faint": mix(fg, bg, 46),
+      "--text-dim": mix(fg, bg, 80),
+      "--text-faint": mix(fg, bg, 60),
     });
   }
   if (t.accent) {

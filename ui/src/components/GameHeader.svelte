@@ -2,8 +2,8 @@
   import type { Snippet } from "svelte";
   import { app } from "../lib/store.svelte";
 
-  // Top bar shared by the instance list and the mod browser: big text tabs
-  // on the left, page actions on the right.
+  // The game page header shared by the instance list and the mod browser,
+  // like CurseForge's: the game's name with page actions, then the tab strip.
   let { active, actions }: { active: "instances" | "browse"; actions?: Snippet } = $props();
 
   const tabs = [
@@ -13,6 +13,11 @@
 </script>
 
 <header class="game-header">
+  <div class="head">
+    <h1>Minecraft</h1>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="actions">{@render actions?.()}</div>
+  </div>
   <nav class="tabs" aria-label="Minecraft">
     {#each tabs as t (t.view)}
       <button
@@ -22,38 +27,77 @@
       >
     {/each}
   </nav>
-  <div class="actions">{@render actions?.()}</div>
 </header>
 
 <style>
   .game-header {
-    display: flex;
-    align-items: stretch;
-    justify-content: space-between;
-    gap: var(--s4);
-    min-height: 56px;
-    padding: 0 var(--s5);
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-fill);
+    display: grid;
+    gap: 12px;
+    padding: var(--page-top) var(--page-x) 0;
   }
 
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    min-height: 36px;
+  }
+
+  h1 {
+    font-size: 24px;
+    line-height: 32px;
+    white-space: nowrap;
+  }
+
+  .sep {
+    align-self: stretch;
+    width: 1px;
+    min-height: 36px;
+    background: var(--border);
+  }
+
+  .actions {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
+  }
+
+  /* CurseForge's tab strip: 18px labels, a divider under the row, the open
+     tab underlined by a 2px accent line that grows from the centre. */
   .tabs {
     display: flex;
-    gap: var(--s5);
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
   }
 
   .tabs button {
     position: relative;
-    padding: 0;
+    padding: 4px 16px 8px;
     border: 0;
     background: transparent;
-    color: var(--text-dim);
+    color: var(--text-faint);
     font: inherit;
-    font-family: var(--font-brand);
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 18px;
+    line-height: 24px;
     white-space: nowrap;
     cursor: pointer;
+    transition: color 0.15s;
+  }
+
+  .tabs button::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 0;
+    height: 2px;
+    margin: auto;
+    background: var(--accent);
+    transition: width 0.15s ease-in;
   }
 
   .tabs button:hover,
@@ -61,30 +105,7 @@
     color: var(--text);
   }
 
-  .tabs button.on::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -1px;
-    height: 3px;
-    border-radius: 3px 3px 0 0;
-    background: var(--accent);
-  }
-
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-  }
-
-  @media (max-width: 620px) {
-    .tabs {
-      gap: var(--s4);
-    }
-
-    .tabs button {
-      font-size: 14px;
-    }
+  .tabs button.on::before {
+    width: 100%;
   }
 </style>

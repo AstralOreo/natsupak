@@ -29,53 +29,91 @@
 
 <svelte:window onmouseup={mouse} />
 
+<!-- CurseForge's title bar, inside the system frame: logo and wordmark, then
+     back and forward. -->
 <div class="topbar">
-  <button class="nav" disabled={!app.canGoBack} title="Back (Alt+←)" aria-label="Back" onclick={() => app.goBack()}>
-    <ArrowLeft size={18} strokeWidth={1.8} />
-  </button>
-  <button
-    class="nav"
-    disabled={!app.canGoForward}
-    title="Forward (Alt+→)"
-    aria-label="Forward"
-    onclick={() => app.goForward()}
-  >
-    <ArrowRight size={18} strokeWidth={1.8} />
-  </button>
+  <span class="logo">
+    <img src="/logo.svg" alt="" draggable="false" />
+    <span class="wordmark brand">Natsu<span>pak</span></span>
+  </span>
+  <nav class="arrows" aria-label="History">
+    <button class="nav" disabled={!app.canGoBack} title="Back (Alt+←)" aria-label="Back" onclick={() => app.goBack()}>
+      <ArrowLeft size={20} strokeWidth={1.8} />
+    </button>
+    <button
+      class="nav"
+      disabled={!app.canGoForward}
+      title="Forward (Alt+→)"
+      aria-label="Forward"
+      onclick={() => app.goForward()}
+    >
+      <ArrowRight size={20} strokeWidth={1.8} />
+    </button>
+  </nav>
 </div>
 
 <style>
   .topbar {
+    grid-area: title;
     display: flex;
     align-items: center;
-    gap: 2px;
-    height: 36px;
-    padding: 0 var(--s3);
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-fill);
+    height: 30px;
+    background:
+      linear-gradient(90deg, var(--rail) 0%, color-mix(in srgb, var(--rail) 47%, transparent) 57%, transparent 108%),
+      color-mix(in srgb, var(--text) 5%, var(--bg-fill));
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 5px 12px;
+  }
+
+  .logo img {
+    width: 20px;
+    height: 20px;
+  }
+
+  .wordmark {
+    color: var(--text);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .wordmark span {
+    color: #c0283a;
+  }
+
+  :global(:root:not([data-scheme="light"])) .wordmark span {
+    color: #f6a1a8;
+  }
+
+  .arrows {
+    display: flex;
   }
 
   .nav {
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-dim);
     cursor: pointer;
   }
 
   .nav:hover:not(:disabled) {
-    background: var(--surface-2);
+    background: var(--surface-3);
     color: var(--text);
   }
 
   .nav:disabled {
-    color: var(--text-faint);
-    opacity: 0.5;
+    opacity: 0.4;
     cursor: default;
   }
 </style>

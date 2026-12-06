@@ -1,12 +1,47 @@
-/* Fredoka (SIL OFL, see assets/fonts/OFL.txt): one variable file, latin
- * subset, for headings, buttons, tabs and the wordmark. Body text stays on
- * the system font for legibility at 13px. */
+/* Fonts (SIL OFL, see assets/fonts/OFL.txt). The layout follows CurseForge's
+ * app: Lato for text, Montserrat for headings, buttons and tabs. Fredoka is
+ * kept for the Natsupak wordmark only. */
 @font-face {
   font-family: "Fredoka";
   font-style: normal;
   font-weight: 300 700;
   font-display: swap;
   src: url("./assets/fonts/Fredoka-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Lato";
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/Lato-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Lato";
+  font-weight: 700;
+  font-display: swap;
+  src: url("./assets/fonts/Lato-Bold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Montserrat";
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/Montserrat-Medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Montserrat";
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/Montserrat-SemiBold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Montserrat";
+  font-weight: 700;
+  font-display: swap;
+  src: url("./assets/fonts/Montserrat-Bold.woff2") format("woff2");
 }
 
 /*
@@ -29,11 +64,13 @@
 :root {
   color-scheme: dark;
 
-  --rail: #1a1110;
-  --bg: #221715;
-  --surface: #2c1f1c;
-  --surface-2: #382824;
-  --surface-3: #46332e;
+  /* Layers as in CurseForge: the window is the darkest, the side rail and
+     cards sit above it. */
+  --rail: #241816;
+  --bg: #170f0e;
+  --surface: #261a18;
+  --surface-2: #33231f;
+  --surface-3: #40302b;
   --border: #3d2b27;
   --text: #fbf1e8;
   --text-dim: #d9b9ae;
@@ -49,9 +86,10 @@
   --horizon: linear-gradient(90deg, #f6c6b8, #f6a1a8);
   --shadow: 0 8px 24px rgb(0 0 0 / 0.4);
 
-  --radius-lg: 10px;
-  --radius: 6px;
-  --radius-sm: 4px;
+  /* Square corners everywhere, like CurseForge. */
+  --radius-lg: 0;
+  --radius: 0;
+  --radius-sm: 0;
 
   --s1: 4px;
   --s2: 8px;
@@ -60,13 +98,18 @@
   --s5: 24px;
   --s6: 32px;
 
-  --font: system-ui, sans-serif;
-  --font-brand: "Fredoka", var(--font);
+  --font: "Lato", system-ui, sans-serif;
+  --font-brand: "Montserrat", var(--font);
+  --font-logo: "Fredoka", var(--font);
+
+  /* Page padding (CurseForge's --spacing-main-*). */
+  --page-x: 28px;
+  --page-top: 20px;
   --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "DejaVu Sans Mono", monospace;
 
   font-family: var(--font);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--text);
   background: var(--bg-fill);
   -webkit-font-smoothing: antialiased;
@@ -137,28 +180,28 @@ p {
   margin: 0;
 }
 
-h1,
-h2,
-h3,
-.brand {
-  font-family: var(--font-brand);
-}
-
 h1 {
+  font-family: var(--font-brand);
   font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
+  font-weight: 700;
+  line-height: 32px;
 }
 
+/* Titles use Lato 500/700 like CurseForge's --typography-title-*. */
 h2 {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
 }
 
 h3 {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+}
+
+.brand {
+  font-family: var(--font-logo);
 }
 
 .dim {
@@ -196,26 +239,30 @@ dialog :focus-visible {
 
 /* Buttons ---------------------------------------------------------------- */
 
+/* CurseForge buttons: 36px, Montserrat 500 14px. Plain .btn is the outlined
+   "secondary" button, .primary the filled accent one. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--s2);
-  height: 30px;
-  padding: 0 var(--s3);
-  border: 1px solid var(--border);
+  height: 36px;
+  padding: 0 var(--s4);
+  border: 1px solid var(--text-faint);
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-family: var(--font-brand);
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition: background 0.15s, color 0.15s;
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--surface-3);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .btn:disabled {
@@ -240,7 +287,7 @@ dialog :focus-visible {
 }
 
 .btn.ghost:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: var(--surface-3);
 }
 
 .btn.danger {
@@ -254,8 +301,13 @@ dialog :focus-visible {
 }
 
 .btn.icon {
-  width: 30px;
+  width: 36px;
   padding: 0;
+  color: var(--text-dim);
+}
+
+.btn.icon:hover:not(:disabled) {
+  color: var(--text);
 }
 
 /* Form controls ---------------------------------------------------------- */
@@ -265,16 +317,21 @@ select,
 textarea {
   font: inherit;
   color: var(--text);
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 0 var(--s2);
+  padding: 0 var(--s3);
   min-width: 0;
+}
+
+input:hover:not(:disabled),
+textarea:hover:not(:disabled) {
+  border-color: var(--surface-3);
 }
 
 input,
 select {
-  height: 30px;
+  height: 36px;
 }
 
 textarea {
@@ -387,16 +444,18 @@ input.switch:disabled {
   max-width: 46ch;
 }
 
+/* Thin square scrollbars, like CurseForge. */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 4px;
+  height: 4px;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--surface-3);
-  border-radius: 5px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-faint);
 }
 
 ::-webkit-scrollbar-track {

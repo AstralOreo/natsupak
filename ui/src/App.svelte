@@ -34,9 +34,9 @@
   <Onboarding />
 {:else}
   <div class="shell">
+    <TopBar />
     <Rail />
     <main>
-      <TopBar />
       <div class="view">
       {#if app.route.view === "home"}
         <Home />
@@ -66,15 +66,19 @@
 <Toasts />
 
 <style>
+  /* CurseForge's frame: a 30px title bar over a 64px side rail and the page. */
   .shell {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template:
+      "title title" 30px
+      "rail main" 1fr
+      / 64px 1fr;
     height: 100%;
   }
 
   main {
+    grid-area: main;
     display: grid;
-    grid-template-rows: auto 1fr;
     min-width: 0;
     min-height: 0;
     overflow: hidden;

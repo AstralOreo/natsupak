@@ -81,8 +81,8 @@
   .page {
     display: grid;
     align-content: start;
-    gap: var(--s6);
-    padding: var(--s5);
+    gap: 28px;
+    padding: var(--page-top) var(--page-x);
     overflow: auto;
     height: 100%;
   }
@@ -92,8 +92,7 @@
     grid-template-columns: auto 1fr auto;
     align-items: center;
     gap: var(--s5);
-    padding: var(--s5);
-    border-radius: var(--radius-lg);
+    padding: 24px;
     background: linear-gradient(120deg, color-mix(in srgb, hsl(var(--h) 45% 45%) 32%, var(--surface)), var(--surface) 75%);
   }
 
@@ -118,7 +117,12 @@
 
   section {
     display: grid;
-    gap: var(--s3);
+    gap: 16px;
+  }
+
+  section h2 {
+    font-size: 20px;
+    line-height: 26px;
   }
 
   .head {
@@ -130,7 +134,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-    gap: var(--s4);
+    gap: 32px 20px;
   }
 
   @media (max-width: 760px) {

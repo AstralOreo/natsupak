@@ -69,8 +69,9 @@
     background: var(--accent);
     color: var(--accent-ink);
     font: inherit;
-    font-size: 14px;
-    font-weight: 600;
+    font-family: var(--font-brand);
+    font-size: 16px;
+    font-weight: 500;
     cursor: pointer;
     overflow: hidden;
     isolation: isolate;
@@ -82,10 +83,9 @@
 
   .play.compact {
     min-width: 0;
-    width: 30px;
-    height: 30px;
+    width: 36px;
+    height: 36px;
     padding: 0;
-    border-radius: 50%;
     font-size: 11px;
   }
 
@@ -104,8 +104,7 @@
   }
 
   .play.preparing.compact {
-    width: 42px;
-    border-radius: 15px;
+    width: 48px;
   }
 
   .fill {

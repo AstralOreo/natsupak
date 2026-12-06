@@ -1,9 +1,12 @@
-Fredoka (latin subset, variable weight 300-700), from Google Fonts.
-Used by Natsupak for headings and the wordmark.
+Fonts shipped with Natsupak, all under the SIL Open Font License 1.1:
 
-Fredoka
-
-Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+- Fredoka (latin subset, variable weight 300-700), from Google Fonts: the wordmark.
+  Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+- Lato (LatoLatin Regular and Bold): body text.
+  Copyright (c) 2011-2015 by tyPoland Lukasz Dziedzic (http://www.typoland.com/)
+  with Reserved Font Name "Lato".
+- Montserrat (Medium, SemiBold, Bold): headings, buttons and tabs.
+  Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

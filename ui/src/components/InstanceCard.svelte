@@ -11,6 +11,7 @@
     selected = false,
     oncontext,
     onselect,
+    oncheck,
   }: {
     inst: Instance;
     layout?: "grid" | "list";
@@ -18,6 +19,8 @@
     oncontext?: (e: MouseEvent, inst: Instance) => void;
     /** Ctrl/Shift+click (or any click while a selection exists) selects instead of opening. */
     onselect?: (e: MouseEvent, inst: Instance) => boolean;
+    /** The tile's selection box was clicked (shown on hover when given). */
+    oncheck?: (e: MouseEvent, inst: Instance) => void;
   } = $props();
 
   let busy = $derived(inst.state !== "idle");
@@ -27,6 +30,7 @@
 <div
   class="card {layout}"
   class:selected
+  class:busy
   role="link"
   tabindex="0"
   aria-label="{inst.config.name}, Minecraft {inst.config.minecraft_version}"
@@ -43,15 +47,35 @@
   }}
 >
   {#if layout === "grid"}
-    <div class="art">
-      <InstanceIcon {inst} fill />
-      {#if inst.state === "running"}<span class="badge">Playing</span>{/if}
-      <div class="overlay" class:busy><PlayButton {inst} /></div>
+    <!-- CurseForge's tile: square art, version boxes in the top corner, an
+         info strip over the bottom that slides up on hover to show Play. -->
+    <div class="art"><InstanceIcon {inst} fill /></div>
+    <div class="boxes">
+      <span class="box num">{inst.config.minecraft_version}</span>
+      {#if inst.config.loader}<span class="box">{loaderLabel(inst.config, false)}</span>{/if}
     </div>
-    <div class="info">
-      <h3 title={inst.config.name}>{inst.config.name}</h3>
-      <p class="meta dim">{inst.config.minecraft_version} · {loaderLabel(inst.config, false)}</p>
-      <p class="last faint">{inst.config.last_played ? `Played ${ago(inst.config.last_played).toLowerCase()}` : "Never played"}</p>
+    {#if oncheck}
+      <div class="check-wrap">
+        <input
+          type="checkbox"
+          class="check"
+          checked={selected}
+          aria-label="Select {inst.config.name}"
+          onclick={(e) => {
+            e.stopPropagation();
+            oncheck(e, inst);
+          }}
+        />
+      </div>
+    {/if}
+    <div class="bottom">
+      <div class="content">
+        <h3 title={inst.config.name}>{inst.config.name}</h3>
+        <p class="sub">
+          {inst.config.last_played ? `Played ${ago(inst.config.last_played).toLowerCase()}` : "Never played"}
+        </p>
+        <div class="play-row"><PlayButton {inst} /></div>
+      </div>
     </div>
   {:else}
     <InstanceIcon {inst} size={40} />
@@ -71,91 +95,158 @@
 <style>
   .card {
     position: relative;
-    border-radius: var(--radius-lg);
-    background: var(--surface);
     cursor: pointer;
-    transition: background 0.12s;
-  }
-
-  .card:hover {
-    background: var(--surface-2);
-  }
-
-  .card.selected {
-    background: var(--accent-soft);
-    box-shadow: inset 0 0 0 2px var(--accent);
   }
 
   /* Grid tile ------------------------------------------------------------ */
 
-  .grid {
-    display: flex;
-    flex-direction: column;
+  .card.grid {
     overflow: hidden;
+    font-size: 14px;
+    background: var(--surface);
+  }
+
+  .card.grid.selected {
+    box-shadow: 0 0 0 2px var(--accent);
   }
 
   .art {
-    position: relative;
+    opacity: 0.85;
+    transition: opacity 50ms;
   }
 
-  .badge {
-    position: absolute;
-    top: var(--s2);
-    left: var(--s2);
-    padding: 2px var(--s2);
-    border-radius: var(--radius-sm);
-    background: var(--ok);
-    color: var(--bg);
-    font-size: 11px;
-    font-weight: 700;
-  }
-
-  .overlay {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    padding: var(--s3);
-    background: linear-gradient(180deg, transparent 45%, rgb(0 0 0 / 0.6));
-    opacity: 0;
-    transition: opacity 0.15s;
-  }
-
-  .card:hover .overlay,
-  .card:focus-within .overlay,
-  .overlay.busy {
+  .card.grid:hover .art {
     opacity: 1;
   }
 
-  .overlay :global(.play) {
-    width: 100%;
-    min-width: 0;
+  .boxes {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 3px;
+    max-width: 100%;
+    padding: 3px;
   }
 
-  .info {
+  .box {
+    position: relative;
+    height: 28px;
+    padding: 4px 8px;
+    color: var(--text);
+    font-size: 14px;
+    line-height: 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    isolation: isolate;
+  }
+
+  .box::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--rail);
+    opacity: 0.8;
+  }
+
+  /* The selection box fades in on hover, over a shade at the top. */
+  .check-wrap {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: 12px;
+    background: linear-gradient(180deg, var(--rail) 0%, transparent 100%);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .card.grid:hover .check-wrap,
+  .card.grid.selected .check-wrap {
+    opacity: 1;
+  }
+
+  .check {
+    appearance: none;
     display: grid;
-    gap: 2px;
-    padding: var(--s2) var(--s3) var(--s3);
-    min-width: 0;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--text-dim);
+    background: color-mix(in srgb, var(--rail) 60%, transparent);
+    cursor: pointer;
+  }
+
+  .check:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .check:checked::after {
+    content: "";
+    width: 5px;
+    height: 10px;
+    margin-top: -2px;
+    border: solid var(--accent-ink);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
+  .bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    overflow: hidden;
+  }
+
+  /* The Play row (50px + 9px gap) hangs below the edge until hovered. */
+  .content {
+    padding: 12px 12px 0;
+    background: var(--surface);
+    transform: translateY(59px);
+    transition: transform 0.2s, background 0.15s;
+  }
+
+  .card.grid:hover .content,
+  .card.grid:focus-within .content,
+  .card.grid.busy .content {
+    transform: translateY(0);
+    background: var(--surface-2);
   }
 
   h3 {
-    font-size: 14px;
+    color: var(--text);
+    font-size: 16px;
+    line-height: 22px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .meta {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    font-size: 12px;
+  .sub {
+    margin: 2px 0 9px;
+    color: var(--text-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .last {
-    font-size: 11px;
+  .play-row {
+    display: flex;
+    align-items: center;
+    height: 50px;
+    padding-bottom: 12px;
+  }
+
+  .play-row :global(.play) {
+    width: 100%;
+    min-width: 0;
   }
 
   /* List row ------------------------------------------------------------- */
@@ -165,19 +256,34 @@
     grid-template-columns: auto 1fr 150px 120px auto;
     align-items: center;
     gap: var(--s3);
+    min-height: 64px;
     padding: var(--s2) var(--s3);
-    border-radius: var(--radius);
-    border-bottom: var(--sep) solid var(--border);
+    background: var(--surface);
+    transition: background 0.12s;
+  }
+
+  .list:hover {
+    background: var(--surface-2);
+  }
+
+  .list.selected {
+    background: var(--accent-soft);
+    box-shadow: inset 4px 0 0 var(--accent);
   }
 
   .text {
     display: grid;
-    gap: 2px;
     min-width: 0;
   }
 
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
   .col {
-    font-size: 12px;
+    font-size: 14px;
   }
 
   @media (max-width: 700px) {

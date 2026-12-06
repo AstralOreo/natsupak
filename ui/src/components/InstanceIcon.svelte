@@ -18,7 +18,6 @@
   style:height={fill ? null : `${size}px`}
   style:--h={h}
   style:font-size={fill ? null : `${Math.round(size * 0.45)}px`}
-  style:border-radius={fill ? null : `${Math.max(4, Math.round(size * 0.16))}px`}
   aria-hidden="true"
 >
   {#if src}
