@@ -83,6 +83,9 @@ export const api = {
     invoke<LoaderVersion[]>("list_loader_versions", { kind, minecraft }),
   listContent: (id: string) => invoke<Content>("list_content", { id }),
   listMods: (id: string) => invoke<ModsList>("list_mods", { id }),
+  /** Copies .jar files from the computer into the instance's mods folder. */
+  addModFiles: (id: string, paths: string[]) =>
+    invoke<{ added: string[]; skipped: [string, string][] }>("add_mod_files", { id, paths }),
   configList: (id: string) => invoke<ConfigFile[]>("config_list", { id }),
   configRead: (id: string, path: string) => invoke<ConfigText>("config_read", { id, path }),
   /** `expected`: the modification time it was opened with; null overwrites. Rejects with "changed-on-disk". */

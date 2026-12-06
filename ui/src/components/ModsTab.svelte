@@ -22,8 +22,10 @@
   import Select from "./Select.svelte";
   import {
     ArrowUp,
+    ChevronDown,
     ChevronUp,
     Ellipsis,
+    FileUp,
     FolderOpen,
     LoaderCircle,
     Lock,
@@ -38,6 +40,7 @@
     Trash2,
   } from "@lucide/svelte";
   import { ask } from "../lib/confirm.svelte";
+  import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
   import { browse } from "../lib/browse.svelte";
   import Markdown from "./Markdown.svelte";
@@ -405,6 +408,34 @@
     ];
   }
 
+  function addMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = {
+      x: r.right - 230,
+      y: r.bottom + 4,
+      items: [{ label: "Add from file…", icon: FileUp, run: addFromFile }],
+    };
+  }
+
+  /** Copies mod jars picked on the computer into the mods folder. */
+  async function addFromFile() {
+    const picked = await openDialog({
+      multiple: true,
+      title: `Add mods to ${inst.config.name}`,
+      filters: [{ name: "Minecraft mods", extensions: ["jar"] }],
+    });
+    const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+    if (!paths.length) return;
+    try {
+      const r = await api.addModFiles(inst.id, paths);
+      if (r.added.length) app.info(r.added.length === 1 ? `Added ${r.added[0]}` : `Added ${r.added.length} mods`);
+      for (const [file, why] of r.skipped) app.error(`${file} was not added: ${why}`);
+    } catch (e) {
+      app.error(message(e));
+    }
+    await load();
+  }
+
   function more(e: MouseEvent, m: ModEntry) {
     e.stopPropagation();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -472,7 +503,13 @@
         {#if checking}<LoaderCircle size={15} class="spin" /> Checking…{:else}Check for updates{/if}
       </button>
     {/if}
-    <button class="btn primary" onclick={() => browse.openFor(inst.id, "mod")}><Plus size={15} /> Add More Content</button>
+    <!-- Split button: browse for content, or (arrow) add jars from the computer. -->
+    <span class="split">
+      <button class="btn primary" onclick={() => browse.openFor(inst.id, "mod")}><Plus size={15} /> Add More Content</button>
+      <button class="btn primary arrow" title="More ways to add mods" aria-label="More ways to add mods" aria-haspopup="menu" onclick={addMenu}>
+        <ChevronDown size={16} />
+      </button>
+    </span>
   </div>
 
   {#if error}
@@ -1217,6 +1254,19 @@
     background: var(--accent-soft);
   }
 
+
+  /* Add More Content with its arrow, one button in two parts (Modrinth's
+     split button): a thin line between them. */
+  .split {
+    display: inline-flex;
+  }
+
+  .split .btn.arrow {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+    border-left: 1px solid color-mix(in srgb, var(--accent-ink) 25%, transparent);
+  }
 
   .btn.update {
     border: 0;

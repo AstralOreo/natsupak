@@ -1,15 +1,15 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { browse } from "../lib/browse.svelte";
   import { app } from "../lib/store.svelte";
 
   // The game page header shared by the instance list and the mod browser,
   // like CurseForge's: the game's name with page actions, then the tab strip.
   let { active, actions }: { active: "instances" | "browse"; actions?: Snippet } = $props();
 
-  const tabs = [
-    { view: "instances", label: "My Instances" },
-    { view: "browse", label: "Browse Mods" },
-  ] as const;
+  // While browsing for an instance, the first tab leads back to that
+  // instance (its Mods tab, where it was left) instead of the list.
+  let back = $derived(active === "browse" ? browse.target : undefined);
 </script>
 
 <header class="game-header">
@@ -19,13 +19,23 @@
     <div class="actions">{@render actions?.()}</div>
   </div>
   <nav class="tabs" aria-label="Minecraft">
-    {#each tabs as t (t.view)}
-      <button
-        class:on={active === t.view}
-        aria-current={active === t.view ? "page" : undefined}
-        onclick={() => app.go({ view: t.view })}>{t.label}</button
+    {#if back}
+      {@const id = back.id}
+      <button title="Back to {back.config.name}" onclick={() => app.returnTo({ view: "instance", id, tab: "mods" })}
+        >My Instance</button
       >
-    {/each}
+    {:else}
+      <button
+        class:on={active === "instances"}
+        aria-current={active === "instances" ? "page" : undefined}
+        onclick={() => app.go({ view: "instances" })}>My Instances</button
+      >
+    {/if}
+    <button
+      class:on={active === "browse"}
+      aria-current={active === "browse" ? "page" : undefined}
+      onclick={() => app.go({ view: "browse" })}>Browse Mods</button
+    >
   </nav>
 </header>
 

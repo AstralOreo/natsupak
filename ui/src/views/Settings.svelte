@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { getVersion } from "@tauri-apps/api/app";
+  // The running build's version (from tauri.conf.json), not a typed-in one.
+  let version = $state("");
+  getVersion().then((v) => (version = v), () => {});
   import CopyButton from "../components/CopyButton.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { FolderOpen } from "@lucide/svelte";
@@ -341,7 +345,7 @@
   </section>
 
   <section class="about-sect">
-    <div class="set-head"><h2>About</h2><span class="hint">Natsupak 0.1.0</span></div>
+    <div class="set-head"><h2>About</h2><span class="hint">Natsupak {version}</span></div>
     <div class="set-row path-row">
       <span class="sub selectable">Settings file: {app.config?.config_path}</span>
       {#if app.config?.config_path}<CopyButton text={app.config.config_path} label="Copy path" size={13} />{/if}

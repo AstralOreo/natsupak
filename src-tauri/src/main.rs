@@ -102,6 +102,7 @@ fn main() {
             configs::config_read,
             configs::config_write,
             mods::set_mod_enabled,
+            mods::add_mod_files,
             gitea::gitea_status,
             gitea::gitea_save,
             gitea::gitea_test,

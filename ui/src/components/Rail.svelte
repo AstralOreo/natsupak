@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GrassBlock from "./GrassBlock.svelte";
   // The side rail, laid out like CurseForge's: Home and the game on top with a
   // "+" (new instance) below them, account, downloads and settings at the
   // bottom.
@@ -16,13 +17,6 @@
   });
   let busy = $derived(app.activeTasks.length);
 
-  // A 16×16 grass block, drawn here (green top with a ragged edge over dirt).
-  const dirt = [
-    [2, 8], [6, 7], [11, 9], [14, 7], [4, 11], [9, 12], [13, 12], [1, 14], [6, 14], [11, 15], [3, 9], [8, 10],
-  ];
-  const dark = [
-    [5, 10], [12, 11], [2, 12], [9, 14], [14, 14], [7, 9],
-  ];
 </script>
 
 <nav class="rail" aria-label="Main">
@@ -48,23 +42,7 @@
         aria-current={current === "minecraft" ? "page" : undefined}
         onclick={() => app.go({ view: "instances" })}
       >
-        <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
-          <rect width="16" height="16" fill="#8b5a36" />
-          {#each dirt as [x, y] (`${x},${y}`)}<rect {x} {y} width="1" height="1" fill="#6b4226" />{/each}
-          {#each dark as [x, y] (`${x},${y}`)}<rect {x} {y} width="1" height="1" fill="#a3714a" />{/each}
-          <rect width="16" height="4" fill="#5d9e34" />
-          <rect x="0" y="4" width="2" height="1" fill="#5d9e34" />
-          <rect x="3" y="4" width="3" height="2" fill="#5d9e34" />
-          <rect x="7" y="4" width="1" height="1" fill="#5d9e34" />
-          <rect x="9" y="4" width="2" height="2" fill="#5d9e34" />
-          <rect x="12" y="4" width="1" height="1" fill="#5d9e34" />
-          <rect x="14" y="4" width="2" height="2" fill="#5d9e34" />
-          <rect x="2" y="1" width="2" height="1" fill="#79c04a" />
-          <rect x="8" y="2" width="2" height="1" fill="#79c04a" />
-          <rect x="12" y="0" width="2" height="1" fill="#79c04a" />
-          <rect x="5" y="3" width="1" height="1" fill="#4a8228" />
-          <rect x="11" y="3" width="1" height="1" fill="#4a8228" />
-        </svg>
+        <GrassBlock />
       </button>
     </li>
     <li class="add">
@@ -169,7 +147,7 @@
     cursor: pointer;
   }
 
-  .game svg {
+  .game :global(svg) {
     position: relative;
     z-index: 1;
     width: 32px;

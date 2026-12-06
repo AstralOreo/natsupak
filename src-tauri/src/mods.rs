@@ -86,6 +86,74 @@ pub async fn list_mods(state: State<'_, AppState>, id: String) -> CmdResult<Mods
     })
 }
 
+#[derive(Serialize, Debug, Default)]
+pub struct AddReport {
+    /// File names now in the mods folder.
+    added: Vec<String>,
+    /// (file name, reason) for files not copied.
+    skipped: Vec<(String, String)>,
+}
+
+/// Copies mod jars the user picked on their computer into `mods_dir`. A file
+/// already there with the same contents is left alone; a different file with
+/// the same name is not replaced (nor a locked one); anything that is not a
+/// `.jar` is skipped.
+pub fn add_files(mods_dir: &Path, paths: &[PathBuf], locked: impl Fn(&str) -> bool) -> AddReport {
+    let mut report = AddReport::default();
+    let _ = std::fs::create_dir_all(mods_dir);
+    for src in paths {
+        let Some(name) = src.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
+        let skip = |r: &mut AddReport, why: &str| r.skipped.push((name.clone(), why.to_owned()));
+        if !src.is_file() {
+            skip(&mut report, "not a file");
+            continue;
+        }
+        if !is_mod_file(&name) || name.ends_with(DISABLED) || name.starts_with('.') {
+            skip(&mut report, "not a .jar mod");
+            continue;
+        }
+        let dest = mods_dir.join(&name);
+        let off = mods_dir.join(format!("{name}{DISABLED}"));
+        if locked(&name) {
+            skip(&mut report, "a locked mod has that name");
+            continue;
+        }
+        if let Some(existing) = [&dest, &off].into_iter().find(|p| p.exists()) {
+            let same = std::fs::read(existing).ok().zip(std::fs::read(src).ok()).is_some_and(|(a, b)| a == b);
+            if same {
+                report.added.push(name);
+            } else {
+                skip(&mut report, "a different file with that name is already installed");
+            }
+            continue;
+        }
+        let tmp = mods_dir.join(format!(".{name}.natsupak-tmp"));
+        match std::fs::copy(src, &tmp).and_then(|_| std::fs::rename(&tmp, &dest)) {
+            Ok(()) => report.added.push(name),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                skip(&mut report, &e.to_string());
+            }
+        }
+    }
+    report
+}
+
+/// Adds mod jars from the user's computer to an instance (Mods tab → Add
+/// More Content ▾ → From file).
+#[tauri::command]
+pub async fn add_mod_files(state: State<'_, AppState>, id: String, paths: Vec<String>) -> CmdResult<AddReport> {
+    let inst = Instance::load(&state.data()?, &id)?;
+    let dir = inst.game_dir().join("mods");
+    let target = natsu_mods::content::Target::of(&inst);
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tokio::task::spawn_blocking(move || {
+        add_files(&dir, &paths, |name| natsu_mods::content::is_locked(&target, "mods", name))
+    })
+    .await
+    .map_err(|e| crate::state::CmdError(e.to_string()))
+}
+
 /// Renames `file` to add or remove the `.disabled` suffix. Returns the new
 /// file name.
 #[tauri::command]
@@ -600,6 +668,30 @@ fn mcmod(text: &str) -> Option<Meta> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adds_jars_from_the_computer() {
+        let dir = std::env::temp_dir().join(format!("natsu-addmods-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join("picked");
+        let mods = dir.join("mods");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&mods).unwrap();
+        for (n, b) in [("a.jar", "A"), ("b.jar", "B"), ("c.jar", "C"), ("d.jar", "D"), ("readme.txt", "x")] {
+            std::fs::write(src.join(n), b).unwrap();
+        }
+        std::fs::write(mods.join("b.jar"), "B").unwrap(); // same file
+        std::fs::write(mods.join("c.jar.disabled"), "old C").unwrap(); // other file, same name
+        let picked: Vec<PathBuf> = ["a.jar", "b.jar", "c.jar", "d.jar", "readme.txt", "gone.jar"].iter().map(|n| src.join(n)).collect();
+        let r = add_files(&mods, &picked, |n| n == "d.jar");
+        assert_eq!(r.added, ["a.jar", "b.jar"]);
+        let skipped: Vec<_> = r.skipped.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(skipped, ["c.jar", "d.jar", "readme.txt", "gone.jar"]);
+        assert_eq!(std::fs::read_to_string(mods.join("a.jar")).unwrap(), "A");
+        assert_eq!(std::fs::read_to_string(mods.join("c.jar.disabled")).unwrap(), "old C");
+        assert!(!mods.join("c.jar").exists() && !mods.join("d.jar").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn parses_fabric() {
