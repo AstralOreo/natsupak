@@ -46,6 +46,31 @@ pub async fn modrinth_project(state: State<'_, AppState>, id: String) -> CmdResu
     Ok(ProjectDto { project, author })
 }
 
+/// Where a clicked link should go: a project page in the app when it points
+/// at a Modrinth or CurseForge project the app can show, otherwise the
+/// browser (`url`, with CurseForge's redirect page skipped).
+#[derive(Serialize)]
+pub struct LinkTarget {
+    project: Option<String>,
+    url: String,
+}
+
+#[tauri::command]
+pub async fn resolve_link(state: State<'_, AppState>, url: String) -> CmdResult<LinkTarget> {
+    use natsu_mods::{cfbrowse, links::{self, ProjectLink}};
+    let project = match links::parse(&url) {
+        Some(ProjectLink::Modrinth(id)) => Some(id),
+        Some(ProjectLink::CurseForgeId(n)) => Some(cfbrowse::project_id(n)),
+        Some(ProjectLink::CurseForgeSlug { slug, class }) => match catalog(&state).await.curseforge.as_ref() {
+            Some(cf) => cf.project_by_slug(&slug, class).await.ok().flatten(),
+            None => None,
+        },
+        None => None,
+    };
+    let url = links::unwrap_linkout(&url).unwrap_or(url);
+    Ok(LinkTarget { project, url })
+}
+
 #[tauri::command]
 pub async fn modrinth_versions(
     state: State<'_, AppState>,

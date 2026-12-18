@@ -8,6 +8,7 @@ pub mod cfbrowse;
 pub mod content;
 pub mod curseforge;
 pub mod gitea;
+pub mod links;
 pub mod modrinth;
 pub mod mrpack;
 

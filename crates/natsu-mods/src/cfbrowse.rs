@@ -536,6 +536,17 @@ impl CurseForge {
         Ok(m.to_project(body))
     }
 
+    /// The project id (`curseforge:<n>`) of a Minecraft project slug, in
+    /// one class when it is known (slugs are unique per class).
+    pub async fn project_by_slug(&self, slug: &str, class: Option<u32>) -> Result<Option<String>> {
+        let mut path = format!("/v1/mods/search?gameId={MINECRAFT}&slug={}", enc(slug));
+        if let Some(c) = class {
+            path.push_str(&format!("&classId={c}"));
+        }
+        let found: Vec<Mod> = self.get(&path).await?;
+        Ok(found.iter().find(|m| m.slug.eq_ignore_ascii_case(slug)).map(|m| project_id(m.id)))
+    }
+
     /// Projects without descriptions (for titles and icons).
     pub async fn projects(&self, ids: &[String]) -> Result<Vec<Project>> {
         let nums: Vec<u64> = ids.iter().filter_map(|i| mod_of(i).ok()).collect();

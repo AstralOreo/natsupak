@@ -169,8 +169,8 @@ pub fn open_path(app: AppHandle, state: State<'_, AppState>, path: String) -> Cm
 
 #[tauri::command]
 pub fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
-    if !url.starts_with("https://") {
-        return err("Only https links can be opened");
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return err("Only web links can be opened");
     }
     Ok(crate::desktop::open(&app, &url)?)
 }

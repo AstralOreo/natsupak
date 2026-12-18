@@ -17,7 +17,7 @@ pub fn open(app: &AppHandle, target: &str) -> Result<(), String> {
         return linux::xdg_open(target, &appdir.to_string_lossy());
     }
     let opener = app.opener();
-    let result = if target.starts_with("https://") {
+    let result = if target.starts_with("https://") || target.starts_with("http://") {
         opener.open_url(target, None::<&str>)
     } else {
         opener.open_path(target, None::<&str>)
@@ -74,5 +74,54 @@ pub mod linux {
             assert_eq!(clean_list("/tmp/.mount_X/usr/lib/:/tmp/.mount_X/lib", app), "");
             assert_eq!(clean_list("/tmp/.mount_X//usr/lib/gio/modules", app), "");
         }
+    }
+}
+
+/// Keeps the app window on the app: a web page it is asked to load (a link
+/// the page did not catch, a redirect) is refused and handed to the page as
+/// `open-link`, which opens project links in the app and the rest in the
+/// browser.
+pub fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    use tauri::Emitter;
+    tauri::plugin::Builder::new("navigation-guard")
+        .on_navigation(|webview, url| {
+            if is_app_url(url.as_str()) {
+                return true;
+            }
+            if matches!(url.scheme(), "http" | "https") {
+                let _ = webview.emit("open-link", url.as_str());
+            }
+            false
+        })
+        .build()
+}
+
+/// The app's own pages: the bundled UI, the dev server, a blank page
+/// (not `data:`/`blob:` pages, which could stand in for the app).
+fn is_app_url(url: &str) -> bool {
+    let host_is = |prefix: &str| {
+        url.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+    };
+    url.starts_with("tauri://")
+        || url == "about:blank"
+        || host_is("http://tauri.localhost")
+        || host_is("https://tauri.localhost")
+        || (cfg!(debug_assertions) && host_is("http://localhost:1420"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_app_url;
+
+    #[test]
+    fn only_the_app_itself_may_load_in_the_window() {
+        assert!(is_app_url("tauri://localhost/index.html"));
+        assert!(is_app_url("http://tauri.localhost/"));
+        assert!(is_app_url("http://tauri.localhost"));
+        assert!(is_app_url("about:blank"));
+        assert!(!is_app_url("data:text/html,<h1>x</h1>"));
+        assert!(!is_app_url("https://modrinth.com/mod/sodium"));
+        assert!(!is_app_url("http://tauri.localhost.evil.example/"));
+        assert!(!is_app_url("https://www.curseforge.com/minecraft/mc-mods/jei"));
     }
 }

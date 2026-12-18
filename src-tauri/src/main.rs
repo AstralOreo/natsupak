@@ -44,6 +44,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(desktop::navigation_guard())
         .manage(state)
         .manage(theme::ThemeState::default())
         .setup(move |app| {
@@ -83,6 +84,7 @@ fn main() {
             game::clear_game_options,
             settings::open_path,
             settings::open_url,
+            modrinth::resolve_link,
             instances::list_instances,
             instances::get_instance,
             instances::create_instance,

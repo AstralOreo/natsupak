@@ -63,6 +63,8 @@ export const api = {
   listVersions: () => invoke<VersionList>("list_versions"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  /** In-app project id for a Modrinth/CurseForge project link, else the URL for the browser. */
+  resolveLink: (url: string) => invoke<{ project: string | null; url: string }>("resolve_link", { url }),
 
   listInstances: () => invoke<Instance[]>("list_instances"),
   /** Re-attaches to games an earlier Natsupak started; returns their ids. */

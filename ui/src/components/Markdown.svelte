@@ -1,11 +1,10 @@
 <script lang="ts">
   import DOMPurify from "dompurify";
   import { marked } from "marked";
-  import { api, message } from "../lib/api";
-  import { app } from "../lib/store.svelte";
+  import { openLink } from "../lib/links";
 
   // Project descriptions and changelogs from Modrinth: Markdown with some
-  // HTML. Sanitized; links open in the system browser.
+  // HTML. Sanitized; project links open in the app, others in the browser.
   let { text }: { text: string } = $props();
 
   let html = $derived(
@@ -15,17 +14,18 @@
     }),
   );
 
+  // Any button: the middle button would otherwise load the page in the app window.
   function click(e: MouseEvent) {
+    if (e.type === "auxclick" && e.button !== 1) return;
     const a = (e.target as HTMLElement).closest("a");
     if (!a) return;
     e.preventDefault();
-    const href = a.getAttribute("href") ?? "";
-    if (/^https?:\/\//i.test(href)) api.openUrl(href).catch((err) => app.error(message(err)));
+    openLink(a.getAttribute("href") ?? "");
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="md" onclick={click}>
+<div class="md" onclick={click} onauxclick={click}>
   {@html html}
 </div>
 
