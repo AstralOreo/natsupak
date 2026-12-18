@@ -1,5 +1,6 @@
 <script lang="ts">
   import Select from "./Select.svelte";
+  import Slider from "./Slider.svelte";
   // Launch settings editor: Java and memory, Launch (wrappers, GPU,
   // environment) and Window. On Settings → Minecraft it edits the global
   // defaults. On an instance it gets `overrides` and `globals`: each group
@@ -104,9 +105,9 @@
       {@render head("memory", "Memory")}
       {#if own("memory")}
         <div class="field">
-          <label for="mem">Maximum memory</label>
+          <span class="label">Maximum memory</span>
           <div class="row">
-            <input id="mem" type="range" min="1024" max="16384" step="512" bind:value={form.java.max_memory_mb} class="range" />
+            <div class="grow"><Slider label="Maximum memory" bubble={false} min={1024} max={16384} step={512} bind:value={form.java.max_memory_mb} /></div>
             <input
               type="number"
               min="512"
@@ -243,7 +244,8 @@
       {@render head("window", "Window size")}
       {#if own("window")}
         <div class="field">
-          <label class="check"><input type="checkbox" bind:checked={form.customRes} /> Custom window size</label>
+          <label for="custom-res">Custom window size</label>
+          <input id="custom-res" type="checkbox" class="switch" bind:checked={form.customRes} />
           {#if form.customRes}
             <div class="row">
               <input type="number" min="320" bind:value={form.resolution.width} class="mb num" aria-label="Width" />
@@ -342,25 +344,13 @@
     flex: 1;
   }
 
-  .range {
-    flex: 1;
-    accent-color: var(--accent);
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
 
   .mb {
     width: 90px;
   }
 
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s2);
-    color: var(--text);
-    font-weight: 400;
-    white-space: nowrap;
+  .field > .switch {
+    justify-self: end;
   }
 
   .help {

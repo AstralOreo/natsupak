@@ -502,7 +502,8 @@ input.switch:disabled {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   column-gap: var(--s5);
-  min-height: 36px;
+  min-height: 44px;
+  padding-block: var(--s1);
 }
 
 /* Switches, key fields, short inputs sit at the right edge. */
@@ -510,14 +511,19 @@ input.switch:disabled {
   justify-self: end;
 }
 
+/* The label, with its description on a line of its own below it. */
 .set-row .name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s2);
+  column-gap: var(--s2);
+  row-gap: 2px;
   min-width: 0;
 }
 
 .set-row .sub {
+  flex-basis: 100%;
   color: var(--text-faint);
   font-size: 12px;
+  line-height: 1.4;
 }

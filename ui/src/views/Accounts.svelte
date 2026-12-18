@@ -12,16 +12,27 @@
   let signingIn = $state(false);
   let code = $state<LoginCode | null>(null);
   let loginError = $state<string | null>(null);
+  /** A sign-in is running in the backend. Kept apart from `signingIn`: the
+   * dialog clears that (its bound `open`) before calling `closeLogin`. */
+  let pending = false;
+  /** Counts sign-in attempts, so a cancelled one finishing late changes nothing. */
+  let attempt = 0;
 
   async function add() {
     signingIn = true;
+    pending = true;
+    const mine = ++attempt;
     loginError = null;
     try {
       const account = await api.loginBrowser();
+      if (mine !== attempt) return;
+      pending = false;
       await app.refreshAccounts();
       signingIn = false;
       app.info(`Signed in as ${account.username}`);
     } catch (e) {
+      if (mine !== attempt) return;
+      pending = false;
       if (signingIn) loginError = message(e);
     }
   }
@@ -29,23 +40,31 @@
   // Fallback for machines without a usable browser: enter a code on another device.
   async function addWithCode() {
     signingIn = true;
+    pending = true;
+    const mine = ++attempt;
     code = null;
     loginError = null;
     try {
       code = await api.startLogin();
       const account = await api.completeLogin();
+      if (mine !== attempt) return;
+      pending = false;
       await app.refreshAccounts();
       signingIn = false;
       app.info(`Signed in as ${account.username}`);
     } catch (e) {
+      if (mine !== attempt) return;
+      pending = false;
       if (signingIn) loginError = message(e);
     }
   }
 
   function closeLogin() {
-    if (signingIn) {
-      signingIn = false;
-      api.cancelLogin();
+    signingIn = false;
+    if (pending) {
+      pending = false;
+      attempt++;
+      api.cancelLogin().catch(() => {});
     }
   }
 

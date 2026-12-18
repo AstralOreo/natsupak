@@ -107,13 +107,13 @@
   </span>
   <span class="tok">
     <input type="password" bind:value={token} placeholder={status?.has_token ? "••••••••" : "token"} spellcheck="false" />
-    {#if status?.has_token}<button type="button" class="btn ghost" disabled={busy} onclick={forgetToken}>Remove</button>{/if}
+    {#if status?.has_token}<button type="button" class="btn" disabled={busy} onclick={forgetToken}>Remove</button>{/if}
   </span>
 </div>
 <div class="actions">
   {#if result}<span class="ok">{result}</span>{/if}
   {#if error}<span class="err">{error}</span>{/if}
-  <button type="button" class="btn ghost" disabled={busy || !status?.url || dirty} onclick={test}>Test</button>
+  <button type="button" class="btn" disabled={busy || !status?.url || dirty} onclick={test}>Test</button>
   <button type="button" class="btn primary" disabled={busy || !dirty} onclick={save}>{busy ? "Saving…" : "Save"}</button>
 </div>
 

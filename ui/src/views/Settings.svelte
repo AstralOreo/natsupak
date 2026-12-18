@@ -242,7 +242,7 @@
       </span>
       <div class="actions">
         <button type="button" class="btn" onclick={changeDataDir}>Change…</button>
-        <button type="button" class="btn ghost" onclick={() => app.config?.data_dir && openFolder(app.config.data_dir)}>
+        <button type="button" class="btn" onclick={() => app.config?.data_dir && openFolder(app.config.data_dir)}>
           <FolderOpen size={14} /> Open
         </button>
       </div>
@@ -256,10 +256,7 @@
         Parallel downloads
         <span class="sub">How many files download at once.</span>
       </span>
-      <div class="range-row">
-        <input type="range" min="1" max="64" bind:value={form.concurrency} class="range" aria-label="Parallel downloads" />
-        <span class="num count">{form.concurrency}</span>
-      </div>
+      <Slider label="Parallel downloads" min={1} max={64} bind:value={form.concurrency} />
     </div>
   </section>
 
@@ -371,8 +368,15 @@
     padding: var(--s5) var(--s6) var(--s6);
   }
 
-  .page > * {
-    max-width: 900px;
+  /* One column width for every section, the ones from child components too. */
+  .page > :global(*) {
+    width: 100%;
+    max-width: 960px;
+  }
+
+  /* Dropdowns as tall as the inputs and buttons beside them. */
+  .page :global(.select) {
+    height: 36px;
   }
 
   section {
@@ -401,24 +405,8 @@
     overflow-wrap: anywhere;
   }
 
-  .range-row {
-    display: flex;
-    align-items: center;
-    gap: var(--s3);
-  }
 
-  .range {
-    flex: 1;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    accent-color: var(--accent);
-  }
 
-  .count {
-    width: 3ch;
-    text-align: right;
-  }
 
   .modes {
     display: grid;

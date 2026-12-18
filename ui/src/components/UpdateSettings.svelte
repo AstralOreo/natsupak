@@ -68,17 +68,17 @@
   </span>
   <span class="actions">
     {#if u?.ready}
-      <button class="btn primary" onclick={restart}><RotateCw size={18} /> Restart now</button>
+      <button type="button" class="btn primary" onclick={restart}><RotateCw size={18} /> Restart now</button>
     {:else if u?.available && u.method !== "manual"}
-      <button class="btn primary" disabled={app.updating} onclick={() => app.installUpdate()}>
+      <button type="button" class="btn primary" disabled={app.updating} onclick={() => app.installUpdate()}>
         <Download size={18} />
         {app.updating ? "Downloading…" : `Update to ${u.latest}`}
       </button>
     {/if}
     {#if u?.available}
-      <button class="btn" onclick={openPage}><ExternalLink size={18} /> Release page</button>
+      <button type="button" class="btn" onclick={openPage}><ExternalLink size={18} /> Release page</button>
     {/if}
-    <button class="btn" disabled={checking} onclick={check}>
+    <button type="button" class="btn" disabled={checking} onclick={check}>
       <RefreshCw size={18} />
       {checking ? "Checking…" : "Check now"}
     </button>

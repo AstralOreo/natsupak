@@ -254,6 +254,9 @@ impl Instance {
     }
 
     pub fn load(data: &DataDir, id: &str) -> Result<Self> {
+        if !valid_id(id) {
+            return Err(Error::InstanceNotFound(id.to_owned()));
+        }
         let dir = data.instance(id);
         let path = dir.join(INSTANCE_FILE);
         if !path.is_file() {
@@ -379,6 +382,16 @@ fn migrate_legacy_game_dir(dir: &Path) {
     let _ = fs::remove_dir(&old);
 }
 
+/// An instance id is one plain folder name inside the instances folder: not
+/// empty, no separators, not `.`/`..`, not absolute or a drive. The id is
+/// joined onto paths that get written and deleted, so anything else could
+/// reach outside the data folder.
+pub fn valid_id(id: &str) -> bool {
+    use std::path::Component;
+    let mut parts = Path::new(id).components();
+    matches!(parts.next(), Some(Component::Normal(p)) if p == id) && parts.next().is_none() && !id.contains(['/', '\\', ':'])
+}
+
 /// Lowercase ASCII alphanumerics with single dashes.
 pub fn slugify(name: &str) -> String {
     let mut out = String::new();
@@ -446,6 +459,19 @@ mod tests {
         assert_eq!(back.gpu, cfg.gpu);
         assert_eq!(back.overrides, cfg.overrides);
         assert_eq!(back.env, cfg.env);
+    }
+
+    #[test]
+    fn ids_stay_inside_the_instances_folder() {
+        assert!(valid_id("my-pack"));
+        assert!(valid_id("All The Mods 9 (2)"));
+        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "/home/u/.local/share/x", "C:x", "C:\\x"] {
+            assert!(!valid_id(bad), "{bad:?} should be refused");
+        }
+        let tmp = std::env::temp_dir().join(format!("natsu-id-test-{}", std::process::id()));
+        let data = DataDir::new(tmp.clone());
+        assert!(matches!(Instance::load(&data, "../escape"), Err(Error::InstanceNotFound(_))));
+        let _ = fs::remove_dir_all(tmp);
     }
 
     #[test]

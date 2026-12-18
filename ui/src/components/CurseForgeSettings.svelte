@@ -57,13 +57,13 @@
   </span>
   <span class="tok">
     <input type="password" bind:value={key} placeholder={status?.has_key ? "••••••••" : "API key"} spellcheck="false" />
-    {#if status?.has_key}<button type="button" class="btn ghost" disabled={busy} onclick={() => save("")}>Remove</button>{/if}
+    {#if status?.has_key}<button type="button" class="btn" disabled={busy} onclick={() => save("")}>Remove</button>{/if}
   </span>
 </div>
 <div class="actions">
   {#if result}<span class="ok">{result}</span>{/if}
   {#if error}<span class="err">{error}</span>{/if}
-  <button type="button" class="btn ghost" disabled={busy || !status?.has_key || !!key.trim()} onclick={test}>Test</button>
+  <button type="button" class="btn" disabled={busy || !status?.has_key || !!key.trim()} onclick={test}>Test</button>
   <button type="button" class="btn primary" disabled={busy || !key.trim()} onclick={() => save(key)}>
     {busy ? "Saving…" : "Save"}
   </button>

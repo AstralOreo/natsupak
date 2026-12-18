@@ -125,6 +125,7 @@
 <style>
   section {
     padding-top: var(--s4);
+    border-top: 1px solid var(--border);
   }
 
   .warn {

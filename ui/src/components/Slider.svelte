@@ -8,6 +8,7 @@
     format = (v: number) => String(v),
     disabled = false,
     label,
+    bubble = true,
   }: {
     value: number;
     min: number;
@@ -16,14 +17,16 @@
     format?: (v: number) => string;
     disabled?: boolean;
     label: string;
+    /** Show the value above the thumb (off when a number field beside it shows it). */
+    bubble?: boolean;
   } = $props();
 
   let pct = $derived(max > min ? ((value - min) / (max - min)) * 100 : 0);
 </script>
 
-<div class="slider" class:disabled style:--pct="{pct}%"
+<div class="slider" class:disabled class:bare={!bubble} style:--pct="{pct}%"
   style:--frac={pct / 100}>
-  <span class="bubble num">{format(value)}</span>
+  {#if bubble}<span class="bubble num">{format(value)}</span>{/if}
   <input type="range" {min} {max} {step} {disabled} bind:value aria-label={label} />
 </div>
 
@@ -32,6 +35,10 @@
     position: relative;
     padding-top: 14px;
     min-width: 0;
+  }
+
+  .slider.bare {
+    padding-top: 0;
   }
 
   .bubble {
@@ -51,6 +58,7 @@
     display: block;
     width: 100%;
     height: 14px;
+    margin: 0;
     padding: 0;
     border: 0;
     background: transparent;

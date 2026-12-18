@@ -47,9 +47,15 @@
     e.stopPropagation();
   }
 
-  // The neighbours load ahead, so moving on shows them at once.
+  // The neighbours load ahead, so moving on shows them at once. Each address
+  // once: with two pictures both neighbours are the same one, and the keyed
+  // list below must not repeat a key.
   let ahead = $derived(
-    index === null || !many ? [] : [images[(index + 1) % images.length].src, images[(index - 1 + images.length) % images.length].src],
+    index === null || !many
+      ? []
+      : [
+          ...new Set([images[(index + 1) % images.length].src, images[(index - 1 + images.length) % images.length].src]),
+        ].filter((src) => src !== images[index!].src),
   );
 </script>
 
