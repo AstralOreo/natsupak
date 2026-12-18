@@ -36,7 +36,6 @@ function loaderIcon(inst: Instance): Pick<Presence, "small_image" | "small_text"
 }
 
 const SCREENS: Record<string, [string, string]> = {
-  home: ["In the launcher", "Home"],
   instances: ["In the launcher", "Looking at instances"],
   downloads: ["In the launcher", "Watching downloads"],
   accounts: ["In the launcher", "Managing accounts"],

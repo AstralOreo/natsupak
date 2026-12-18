@@ -16,7 +16,6 @@ import type {
 } from "./types";
 
 export type View =
-  | "home"
   | "instances"
   | "browse"
   | "project"
@@ -76,7 +75,7 @@ class AppStore {
   config = $state<Config | null>(null);
   instances = $state<Instance[]>([]);
   accounts = $state<AccountsFile>({ active: null, accounts: [] });
-  route = $state<Route>({ view: "home" });
+  route = $state<Route>({ view: "instances" });
   tasks = $state<Task[]>([]);
   /** Per-instance console, replaced (not mutated) on each batch. */
   logs = $state.raw<Record<string, LogEntry[]>>({});

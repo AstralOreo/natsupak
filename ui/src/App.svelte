@@ -13,7 +13,6 @@
   import Accounts from "./views/Accounts.svelte";
   import Browse from "./views/Browse.svelte";
   import Downloads from "./views/Downloads.svelte";
-  import Home from "./views/Home.svelte";
   import InstanceDetail from "./views/InstanceDetail.svelte";
   import Instances from "./views/Instances.svelte";
   import Onboarding from "./views/Onboarding.svelte";
@@ -39,9 +38,7 @@
     <Rail />
     <main>
       <div class="view">
-      {#if app.route.view === "home"}
-        <Home />
-      {:else if app.route.view === "instances"}
+      {#if app.route.view === "instances"}
         <Instances />
       {:else if app.route.view === "instance"}
         <InstanceDetail />

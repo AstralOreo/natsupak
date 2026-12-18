@@ -1,8 +1,7 @@
 <script lang="ts">
   import GrassBlock from "./GrassBlock.svelte";
-  // The side rail, laid out like CurseForge's: Home and the game on top with a
-  // "+" (new instance) below them, account, downloads and settings at the
-  // bottom.
+  // The side rail, laid out like CurseForge's: the game on top with a "+"
+  // (new instance) below it, account, downloads and settings at the bottom.
   import { CircleArrowUp, Download, LogIn, Plus, Settings } from "@lucide/svelte";
   import { app, type View } from "../lib/store.svelte";
   import Avatar from "./Avatar.svelte";
@@ -21,18 +20,6 @@
 
 <nav class="rail" aria-label="Main">
   <ul class="games">
-    <li>
-      <button
-        class="game"
-        class:active={current === "home"}
-        title="Home"
-        aria-label="Home"
-        aria-current={current === "home" ? "page" : undefined}
-        onclick={() => app.go({ view: "home" })}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 11.5h3V21h5.5v-6h3v6H19v-9.5h3z" fill="currentColor" /></svg>
-      </button>
-    </li>
     <li>
       <button
         class="game"
