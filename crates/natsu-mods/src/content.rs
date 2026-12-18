@@ -213,6 +213,14 @@ impl Identity {
     /// what the instance itself recorded (installs, its own lookups).
     /// Returns whether anything changed.
     fn adopt_into(&self, l: &mut LockEntry) -> bool {
+        // A file on both sites is recorded under the one it came from in
+        // that instance. Another instance's CurseForge record says nothing
+        // about where this copy came from, so files without a record of
+        // their own are identified the same way as everywhere else
+        // (Modrinth by hash first, then CurseForge by fingerprint).
+        if self.project_id.as_deref().is_some_and(is_curseforge_id) && l.project_id != self.project_id {
+            return false;
+        }
         let mut changed = false;
         if l.project_id.is_none() && !l.identified && (self.identified || self.project_id.is_some()) {
             l.identified = self.identified;
@@ -383,6 +391,52 @@ fn scan_local(target: &Target, lock: &mut Lock) -> Vec<Installed> {
     }
     lock.files.retain(|k, _| seen.contains(k));
     out
+}
+
+/// Where an imported file came from, as the import knew it.
+#[derive(Debug, Clone)]
+pub struct Origin {
+    /// Relative to the game folder, e.g. `mods/sodium.jar`.
+    pub path: String,
+    pub project_id: String,
+    pub version_id: String,
+    pub version_number: Option<String>,
+}
+
+/// Records the project of files a modpack import placed, before any lookup
+/// by hash could name a different site for the same file. Files outside
+/// the content folders are ignored.
+pub async fn record_origins(target: &Target, origins: Vec<Origin>) -> Result<()> {
+    if origins.is_empty() {
+        return Ok(());
+    }
+    let t = target.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut lock = Lock::load(&t.instance_dir);
+        scan_local(&t, &mut lock);
+        for o in origins {
+            let Some((folder, file)) = o.path.split_once('/') else { continue };
+            let Some(l) = lock.files.get_mut(&format!("{folder}/{}", base_name(file))) else { continue };
+            let cf = is_curseforge_id(&o.project_id);
+            if l.project_id.as_deref() != Some(o.project_id.as_str()) {
+                // Sides and icon belong to the old project.
+                l.env = None;
+                l.env_checked = false;
+                l.icon_url = None;
+            }
+            l.identified = true;
+            l.cf_checked |= cf;
+            if cf {
+                l.curseforge_id = cfbrowse::mod_of(&o.project_id).ok();
+            }
+            l.project_id = Some(o.project_id);
+            l.version_id = Some(o.version_id);
+            l.version_number = o.version_number;
+        }
+        lock.save(&t.instance_dir)
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?
 }
 
 /// Lists installed content, identifying unknown files on Modrinth by hash
@@ -1317,6 +1371,65 @@ mod tests {
         Identity::of(&lock.files["mods/x.jar"]).adopt_into(&mut own);
         assert_eq!(own.project_id.as_deref(), Some("Q"));
         assert_eq!(own.env, None, "sides of another project are not taken");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn curseforge_records_are_not_handed_to_other_copies() {
+        // Instance a installed the file from CurseForge; it is on Modrinth too.
+        let from_cf = Identity {
+            project_id: Some("curseforge:238222".into()),
+            version_id: Some("curseforge:238222#5".into()),
+            identified: true,
+            cf_checked: true,
+            curseforge_id: Some(238222),
+            ..Default::default()
+        };
+        // Another instance's copy (from a Modrinth pack, or added by hand)
+        // is looked up itself, Modrinth first.
+        let mut other = LockEntry { sha1: "s".into(), ..Default::default() };
+        assert!(!from_cf.adopt_into(&mut other));
+        assert!(other.project_id.is_none() && !other.identified && !other.cf_checked);
+        // The same CurseForge project still shares its sides and icon.
+        let mut same = LockEntry { sha1: "s".into(), project_id: from_cf.project_id.clone(), ..Default::default() };
+        let with_icon = Identity { env_checked: true, icon_url: Some("https://i".into()), ..from_cf };
+        assert!(with_icon.adopt_into(&mut same));
+        assert_eq!(same.icon_url.as_deref(), Some("https://i"));
+    }
+
+    #[tokio::test]
+    async fn pack_origins_name_the_site_the_file_came_from() {
+        let dir = std::env::temp_dir().join(format!("natsu-origins-{}", std::process::id()));
+        let t = Target {
+            instance_dir: dir.clone(),
+            game_dir: dir.clone(),
+            minecraft: "1.21.1".into(),
+            loader: Some(LoaderKind::Fabric),
+            shared: None,
+        };
+        std::fs::create_dir_all(dir.join("mods")).unwrap();
+        std::fs::write(dir.join("mods/jei.jar"), b"jar").unwrap();
+        // An earlier lookup had named the Modrinth project.
+        let mut lock = Lock::default();
+        scan_local(&t, &mut lock);
+        let l = lock.files.get_mut("mods/jei.jar").unwrap();
+        (l.identified, l.project_id, l.icon_url, l.env_checked) =
+            (true, Some("u6dRKJwZ".into()), Some("https://cdn.modrinth.com/i.png".into()), true);
+        lock.save(&dir).unwrap();
+
+        let origin = Origin {
+            path: "mods/jei.jar".into(),
+            project_id: "curseforge:238222".into(),
+            version_id: "curseforge:238222#5".into(),
+            version_number: Some("jei-1.21.1".into()),
+        };
+        record_origins(&t, vec![origin]).await.unwrap();
+        let lock = Lock::load(&dir);
+        let l = &lock.files["mods/jei.jar"];
+        assert_eq!(l.project_id.as_deref(), Some("curseforge:238222"));
+        assert_eq!(l.curseforge_id, Some(238222));
+        assert!(l.cf_checked && l.identified, "no lookup will rename it");
+        assert!(l.icon_url.is_none() && !l.env_checked, "the Modrinth icon is dropped and fetched again");
         std::fs::remove_dir_all(dir).ok();
     }
 }

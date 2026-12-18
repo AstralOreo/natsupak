@@ -75,6 +75,11 @@
   /** Catalog identity, pin and lock per file name. */
   let tracked = $state<Record<string, InstalledContent>>(untrack(() => trackedCache.get(inst.id) ?? {}));
   let trackedLoaded = $state(untrack(() => trackedCache.has(inst.id)));
+  /** Icon addresses that failed to load: the next choice is shown instead. */
+  let brokenIcons = $state(new Set<string>());
+  /** The project page's icon first, then the one inside the jar. */
+  const iconOf = (m: { icon?: string | null }, t: InstalledContent | undefined) =>
+    [t?.icon_url, m.icon].find((u): u is string => !!u && !brokenIcons.has(u));
   // The tab is re-created per instance ({#key inst.id}), so reading it once is right.
   let updates = $state<Record<string, ContentUpdate>>(
     untrack(() => Object.fromEntries((updateCache.get(inst.id) ?? []).map((u) => [u.file, u]))),
@@ -598,7 +603,7 @@
         {@const t = tracked[m.file]}
         {@const locked = !!t?.locked}
         {@const u = locked ? undefined : updates[m.file]}
-        {@const icon = m.icon ?? t?.icon_url}
+        {@const icon = iconOf(m, t)}
         {@const env = t?.env ?? m.env}
         {@const source = sourceOf(t)}
         <!-- Selection is only through the checkbox; the row itself does nothing on click. -->
@@ -635,7 +640,13 @@
           <span class="mod" role="gridcell">
             {#snippet pic()}
               {#if icon}
-                <img class="thumb" src={icon} alt="" draggable="false" />
+                <img
+                  class="thumb"
+                  src={icon}
+                  alt=""
+                  draggable="false"
+                  onerror={() => (brokenIcons = new Set(brokenIcons).add(icon))}
+                />
               {:else}
                 <span class="thumb placeholder"><Package size={20} strokeWidth={1.5} /></span>
               {/if}

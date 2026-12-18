@@ -432,8 +432,27 @@ async fn fill(
     .await
     .map_err(join_err)??;
 
-    // Records hashes and Modrinth ids for the new files (best effort offline).
-    content::scan(&Catalog::from(mr), &Target::of(inst)).await?;
+    // The pack's files come from Modrinth, even when CurseForge (or another
+    // instance's record) has the same file; then hashes of the rest (best
+    // effort offline).
+    let target = Target::of(inst);
+    let sha1s: Vec<String> = wanted.iter().map(|(f, _)| f.hashes.sha1.clone()).collect();
+    if let Ok(found) = mr.versions_by_hash(&sha1s).await {
+        let origins = wanted
+            .iter()
+            .filter_map(|(f, _)| {
+                let v = found.get(&f.hashes.sha1)?;
+                Some(content::Origin {
+                    path: f.path.clone(),
+                    project_id: v.project_id.clone(),
+                    version_id: v.id.clone(),
+                    version_number: Some(v.version_number.clone()),
+                })
+            })
+            .collect();
+        let _ = content::record_origins(&target, origins).await;
+    }
+    content::scan(&Catalog::from(mr), &target).await?;
     Ok((wanted.len(), overrides, skipped))
 }
 

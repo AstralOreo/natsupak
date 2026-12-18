@@ -543,15 +543,24 @@ async fn fill(
     let found: HashMap<u64, CfFile> = cf.files(&ids).await?.into_iter().map(|f| (f.id, f)).collect();
 
     let mut items = Vec::new();
+    let mut origins = Vec::new();
     // Files CurseForge did not describe (deleted, or a bad id): (project id).
     let mut missing: Vec<u64> = Vec::new();
     for mf in &manifest.files {
         match found.get(&mf.file_id).filter(|f| safe_file_name(&f.file_name)) {
-            Some(f) => items.push(
-                DownloadItem::new(f.url(), mods_dir.join(&f.file_name))
-                    .sha1(f.sha1().map(str::to_owned))
-                    .size((f.file_length > 0).then_some(f.file_length)),
-            ),
+            Some(f) => {
+                items.push(
+                    DownloadItem::new(f.url(), mods_dir.join(&f.file_name))
+                        .sha1(f.sha1().map(str::to_owned))
+                        .size((f.file_length > 0).then_some(f.file_length)),
+                );
+                origins.push(content::Origin {
+                    path: format!("mods/{}", f.file_name),
+                    project_id: crate::cfbrowse::project_id(mf.project_id),
+                    version_id: crate::cfbrowse::version_id(mf.project_id, mf.file_id),
+                    version_number: Some(f.file_name.rsplit_once('.').map_or(f.file_name.as_str(), |(s, _)| s).to_owned()),
+                });
+            }
             None => missing.push(mf.project_id),
         }
     }
@@ -582,8 +591,11 @@ async fn fill(
         }
     }
 
-    // Records hashes of the new files (best effort offline).
-    let _ = content::scan(&Catalog::from(mr), &Target::of(inst)).await;
+    // The pack's files come from CurseForge, even when Modrinth has the same
+    // file; then hashes of the rest (best effort offline).
+    let target = Target::of(inst);
+    let _ = content::record_origins(&target, origins).await;
+    let _ = content::scan(&Catalog::from(mr), &target).await;
     Ok(Filled {
         downloaded,
         overrides,
