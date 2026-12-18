@@ -253,6 +253,16 @@
   }
   load();
 
+  // Reload after a refresh or repair from the instance menu.
+  let seenChange = untrack(() => app.contentChanged.n);
+  $effect(() => {
+    const c = app.contentChanged;
+    if (c.n !== seenChange && c.id === inst.id) {
+      seenChange = c.n;
+      load();
+    }
+  });
+
   // Pick up mods added or removed while the game ran.
   let wasActive = false;
   $effect(() => {

@@ -12,13 +12,14 @@ use natsu_mods::{
     curseforge::{self, PackKind},
     modrinth::{ProjectType, SearchQuery},
     mrpack::{self, ExportOptions, ExportReport, ImportReport, ManualFile},
+    repair::{self, RepairReport},
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::{
     modrinth::run_task,
-    state::{AppState, CmdResult, err},
+    state::{AppState, CmdResult, RunState, err},
 };
 
 /// Creates an instance from a pack file. Downloads show up in Downloads.
@@ -259,6 +260,52 @@ pub async fn pack_fetch_manual(
         });
         let _ = content::scan(&natsu_mods::Catalog::from(Modrinth::new(natsu_download::Downloader::new(4)?)), &target).await;
         Ok(placed)
+    })
+    .await
+}
+
+/// Fetches the icons and sides of the instance's content again (and asks
+/// again about files no site knew). Where each file came from is kept.
+#[tauri::command]
+pub async fn instance_refresh(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let inst = Instance::load(&state.data()?, &id)?;
+    content::refresh(&Target::of(&inst)).await?;
+    crate::mods::forget_jars(&inst.game_dir().join("mods"));
+    Ok(())
+}
+
+/// Repairs an instance made from a modpack: pack files that are missing or
+/// changed are downloaded again and every pack file is recorded under the
+/// site it came from. The pack is downloaded again from its page, or read
+/// from `path` (instances imported from a file; the error `needs-pack-file`
+/// asks for one).
+#[tauri::command]
+pub async fn pack_repair(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    path: Option<PathBuf>,
+) -> CmdResult<RepairReport> {
+    if state.run_state(&id) != RunState::Idle {
+        return err("Stop the instance before repairing it");
+    }
+    let data = state.data()?;
+    let inst = Instance::load(&data, &id)?;
+    let Some(source) = inst.config.source.clone() else {
+        return err("This instance was not made from a modpack");
+    };
+    if path.is_none() && source.version_id.is_none() {
+        return err("needs-pack-file");
+    }
+    let cat = state.catalog().await;
+    let title = format!("Repairing {}", inst.config.name);
+    run_task(&app, &state, id, title, "modpack", move |progress| async move {
+        let pack = match (path, source.version_id) {
+            (Some(p), _) => p,
+            (None, Some(v)) => repair::fetch_pack(&cat, &data, &v).await?,
+            (None, None) => return Err(natsu_core::Error::Invalid("needs-pack-file".into())),
+        };
+        repair::repair(&cat, &data, &inst, &pack, Some(progress)).await
     })
     .await
 }

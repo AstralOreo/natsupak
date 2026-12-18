@@ -621,7 +621,7 @@ pub async fn pack_logo(cf: &CurseForge, pack: &Path) -> Option<String> {
 }
 
 /// A plain file name (no folders, no dot-files).
-fn safe_file_name(n: &str) -> bool {
+pub(crate) fn safe_file_name(n: &str) -> bool {
     !n.is_empty() && !n.starts_with('.') && !n.contains(['/', '\\']) && n != ".."
 }
 

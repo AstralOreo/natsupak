@@ -127,6 +127,8 @@ fn main() {
             modrinth::content_set_locked,
             modpacks::pack_import,
             modpacks::pack_install,
+            modpacks::pack_repair,
+            modpacks::instance_refresh,
             modpacks::pack_export_entries,
             modpacks::pack_export,
             launch::launch_instance,

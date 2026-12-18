@@ -76,6 +76,8 @@ class AppStore {
   instances = $state<Instance[]>([]);
   accounts = $state<AccountsFile>({ active: null, accounts: [] });
   route = $state<Route>({ view: "instances" });
+  /** Bumped when an instance's content changed outside its Mods tab (refresh, repair). */
+  contentChanged = $state<{ id: string; n: number }>({ id: "", n: 0 });
   tasks = $state<Task[]>([]);
   /** Per-instance console, replaced (not mutated) on each batch. */
   logs = $state.raw<Record<string, LogEntry[]>>({});

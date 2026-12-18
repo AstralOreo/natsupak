@@ -36,7 +36,7 @@ use crate::{
 const LOCK_FILE: &str = "content.json";
 /// The launcher-wide identity cache, in `<data>/Downloads` (`DataDir::cache`).
 const SHARED_FILE: &str = "content-ids.json";
-const DISABLED: &str = ".disabled";
+pub const DISABLED: &str = ".disabled";
 /// Extension of half-placed files; never listed as content.
 const TMP_EXT: &str = "natsu-tmp";
 
@@ -293,12 +293,16 @@ impl Shared {
                 changed = true;
             }
         }
-        if !changed {
-            return;
+        if changed {
+            shared.save(path);
         }
+    }
+
+    /// Best effort, like the rest of the cache.
+    fn save(&self, path: &Path) {
         let Some(dir) = path.parent() else { return };
         let tmp = path.with_extension("json.tmp");
-        let text = serde_json::to_vec(&shared).expect("cache serializes");
+        let text = serde_json::to_vec(self).expect("cache serializes");
         let _ = std::fs::create_dir_all(dir)
             .and_then(|_| std::fs::write(&tmp, text))
             .and_then(|_| std::fs::rename(&tmp, path));
@@ -432,6 +436,45 @@ pub async fn record_origins(target: &Target, origins: Vec<Origin>) -> Result<()>
             l.project_id = Some(o.project_id);
             l.version_id = Some(o.version_id);
             l.version_number = o.version_number;
+        }
+        lock.save(&t.instance_dir)
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?
+}
+
+/// Forgets what was looked up about the instance's files (icons, sides,
+/// and which files no site knew), here and in the shared cache, so the next
+/// [`scan`] and CurseForge pass ask again. Where each file came from is kept.
+pub async fn refresh(target: &Target) -> Result<()> {
+    let t = target.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut lock = Lock::load(&t.instance_dir);
+        scan_local(&t, &mut lock);
+        let mut shared = t.shared.as_deref().map(|p| Shared::load(Some(p)));
+        for l in lock.files.values_mut() {
+            l.icon_url = None;
+            l.env = None;
+            l.env_checked = false;
+            if l.project_id.is_none() {
+                // Nothing knew it: ask Modrinth and CurseForge again.
+                l.identified = false;
+                l.cf_checked = false;
+                l.curseforge_id = None;
+            }
+            if let Some(id) = shared.as_mut().and_then(|s| s.files.get_mut(&l.sha1)) {
+                id.icon_url = None;
+                id.env = None;
+                id.env_checked = false;
+                if id.project_id.is_none() {
+                    id.identified = false;
+                    id.cf_checked = false;
+                    id.curseforge_id = None;
+                }
+            }
+        }
+        if let (Some(path), Some(shared)) = (t.shared.as_deref(), shared) {
+            shared.save(path);
         }
         lock.save(&t.instance_dir)
     })
@@ -1395,6 +1438,42 @@ mod tests {
         let with_icon = Identity { env_checked: true, icon_url: Some("https://i".into()), ..from_cf };
         assert!(with_icon.adopt_into(&mut same));
         assert_eq!(same.icon_url.as_deref(), Some("https://i"));
+    }
+
+    #[tokio::test]
+    async fn refresh_forgets_icons_but_keeps_sources() {
+        let dir = std::env::temp_dir().join(format!("natsu-refresh-{}", std::process::id()));
+        let cache = dir.join("Downloads").join(SHARED_FILE);
+        let t = Target {
+            instance_dir: dir.join("i"),
+            game_dir: dir.join("i"),
+            minecraft: "1.21.1".into(),
+            loader: Some(LoaderKind::Fabric),
+            shared: Some(cache.clone()),
+        };
+        std::fs::create_dir_all(t.game_dir.join("mods")).unwrap();
+        std::fs::write(t.game_dir.join("mods/known.jar"), b"known").unwrap();
+        std::fs::write(t.game_dir.join("mods/unknown.jar"), b"unknown").unwrap();
+        let mut lock = Lock::default();
+        scan_local(&t, &mut lock);
+        let k = lock.files.get_mut("mods/known.jar").unwrap();
+        (k.identified, k.project_id, k.icon_url, k.env, k.env_checked) =
+            (true, Some("curseforge:1".into()), Some("https://old".into()), Some("both".into()), true);
+        let u = lock.files.get_mut("mods/unknown.jar").unwrap();
+        (u.identified, u.cf_checked) = (true, true);
+        lock.save(&t.instance_dir).unwrap();
+        Shared::remember(t.shared.as_deref(), &lock);
+
+        refresh(&t).await.unwrap();
+        let lock = Lock::load(&t.instance_dir);
+        let k = &lock.files["mods/known.jar"];
+        assert_eq!(k.project_id.as_deref(), Some("curseforge:1"), "the source stays");
+        assert!(k.icon_url.is_none() && !k.env_checked);
+        let u = &lock.files["mods/unknown.jar"];
+        assert!(!u.identified && !u.cf_checked, "asked again");
+        let shared = Shared::load(Some(&cache));
+        assert!(shared.files.values().all(|i| i.icon_url.is_none() && !i.env_checked), "the cache cannot bring the old icon back");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[tokio::test]

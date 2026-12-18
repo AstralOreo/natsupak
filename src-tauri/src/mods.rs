@@ -196,6 +196,13 @@ type CacheKey = (String, u64, u64);
 
 static JAR_CACHE: LazyLock<Mutex<HashMap<CacheKey, Arc<Parsed>>>> = LazyLock::new(Default::default);
 
+/// Forgets what was read from the jars in `dir`, so their names and icons
+/// are read again.
+pub fn forget_jars(dir: &Path) {
+    let prefix = dir.to_string_lossy().into_owned();
+    JAR_CACHE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(path, _, _), _| !path.starts_with(&prefix));
+}
+
 fn millis(md: &std::fs::Metadata) -> u64 {
     md.modified()
         .ok()

@@ -9,10 +9,13 @@
   import InstanceIcon from "../components/InstanceIcon.svelte";
   import ModsTab from "../components/ModsTab.svelte";
   import PlayButton from "../components/PlayButton.svelte";
+  import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { deleteInstance, openFolder } from "../lib/actions";
+  import { api, message } from "../lib/api";
   import { ago, hue, loaderLabel, playtime } from "../lib/format";
   import { keepScroll } from "../lib/scroll";
   import { app, type InstanceTab } from "../lib/store.svelte";
+  import type { Instance } from "../lib/types";
   import InstanceSettings from "./InstanceSettings.svelte";
 
   let inst = $derived(app.instance(app.route.id));
@@ -37,6 +40,46 @@
     if (inst) app.go({ view: "instance", id: inst.id, tab: t });
   }
 
+  const changed = (id: string) => (app.contentChanged = { id, n: app.contentChanged.n + 1 });
+
+  /** Icons and sides of the mods, fetched again. */
+  async function refresh(i: Instance) {
+    try {
+      await api.instanceRefresh(i.id);
+      changed(i.id);
+      app.info(`Refreshing the mod icons of ${i.config.name}`);
+    } catch (e) {
+      app.error(message(e));
+    }
+  }
+
+  /** Restores the modpack's files: from its page, or from the pack file for
+   * instances imported from one. */
+  async function repair(i: Instance) {
+    let path: string | null = null;
+    if (!i.config.source?.version_id) {
+      const picked = await openDialog({
+        title: `The modpack file ${i.config.name} was made from`,
+        filters: [{ name: "Modpack", extensions: ["mrpack", "zip"] }],
+      });
+      if (typeof picked !== "string") return;
+      path = picked;
+    }
+    try {
+      const r = await api.packRepair(i.id, path);
+      changed(i.id);
+      const n = r.restored.length;
+      const locked = r.kept_locked.length ? ` ${r.kept_locked.length} locked file${r.kept_locked.length === 1 ? " was" : "s were"} left as they are.` : "";
+      app.info(
+        (n
+          ? `Repaired ${i.config.name}: ${n} file${n === 1 ? "" : "s"} downloaded again.`
+          : `${i.config.name} matches its modpack (${r.checked} files checked).`) + locked,
+      );
+    } catch (e) {
+      if (message(e) !== "Cancelled") app.error(message(e));
+    }
+  }
+
   function more(e: MouseEvent) {
     if (!inst) return;
     const i = inst;
@@ -48,6 +91,10 @@
         { label: "Instance settings", run: () => go("settings") },
         { label: "Open game folder", run: () => openFolder(i.game_dir) },
         { label: "View logs", run: () => go("logs") },
+        { label: "Refresh mod icons", run: () => refresh(i) },
+        ...(i.config.source
+          ? [{ label: i.config.source.version_id ? "Repair modpack" : "Repair modpack…", disabled: i.state !== "idle", run: () => repair(i) }]
+          : []),
         { label: "Export as modpack…", run: () => (exporting = true) },
         { label: "Delete instance…", danger: true, disabled: i.state !== "idle", run: () => deleteInstance(i) },
       ],

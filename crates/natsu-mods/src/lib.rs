@@ -11,6 +11,7 @@ pub mod gitea;
 pub mod links;
 pub mod modrinth;
 pub mod mrpack;
+pub mod repair;
 
 pub use content::{InstallReport, Installed, Request, Target, Update};
 pub use catalog::Catalog;

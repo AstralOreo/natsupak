@@ -63,6 +63,11 @@ export const api = {
   listVersions: () => invoke<VersionList>("list_versions"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  /** Fetches the instance's mod icons and sides again. */
+  instanceRefresh: (id: string) => invoke<void>("instance_refresh", { id }),
+  /** Restores a modpack's files; `path` for packs imported from a file (error `needs-pack-file`). */
+  packRepair: (id: string, path: string | null) =>
+    invoke<{ checked: number; restored: string[]; kept_locked: string[] }>("pack_repair", { id, path }),
   /** In-app project id for a Modrinth/CurseForge project link, else the URL for the browser. */
   resolveLink: (url: string) => invoke<{ project: string | null; url: string }>("resolve_link", { url }),
 
