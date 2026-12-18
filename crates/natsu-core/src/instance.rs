@@ -392,6 +392,26 @@ pub fn valid_id(id: &str) -> bool {
     matches!(parts.next(), Some(Component::Normal(p)) if p == id) && parts.next().is_none() && !id.contains(['/', '\\', ':'])
 }
 
+/// Files at the top of an instance folder that belong to the launcher, not
+/// the game (the instance folder is also the game folder). Modpacks must
+/// never write these: `instance.toml` holds the Java path, JVM arguments and
+/// wrapper command the launcher runs.
+const LAUNCHER_FILES: &[&str] = &[INSTANCE_FILE, "content.json", ICON_FILE];
+
+/// `rel` (relative to the instance folder) is one of the launcher's own
+/// files or their temporary copies. Compared without case, for Windows.
+pub fn is_launcher_file(rel: &Path) -> bool {
+    let mut parts = rel.components();
+    let (Some(std::path::Component::Normal(name)), None) = (parts.next(), parts.next()) else {
+        return false;
+    };
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    LAUNCHER_FILES.iter().any(|f| {
+        let f = f.to_ascii_lowercase();
+        name == f || name.starts_with(&format!("{f}."))
+    })
+}
+
 /// Lowercase ASCII alphanumerics with single dashes.
 pub fn slugify(name: &str) -> String {
     let mut out = String::new();
@@ -472,6 +492,16 @@ mod tests {
         let data = DataDir::new(tmp.clone());
         assert!(matches!(Instance::load(&data, "../escape"), Err(Error::InstanceNotFound(_))));
         let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn launcher_files_are_recognised() {
+        for own in ["instance.toml", "Instance.TOML", "instance.toml.tmp", "content.json", "profileImage"] {
+            assert!(is_launcher_file(Path::new(own)), "{own}");
+        }
+        for other in ["options.txt", "mods/content.json", "config/instance.toml", "instance.tomlx"] {
+            assert!(!is_launcher_file(Path::new(other)), "{other}");
+        }
     }
 
     #[test]

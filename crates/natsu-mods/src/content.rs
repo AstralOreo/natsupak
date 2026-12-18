@@ -625,7 +625,22 @@ pub struct Request {
 }
 
 pub fn cache_path(data: &DataDir, sha1: &str) -> PathBuf {
-    data.cache().join("content").join(&sha1[..2.min(sha1.len())]).join(sha1)
+    // Hashes come from packs and servers: anything that is not a SHA-1 is
+    // turned into hex first, so it can never hold `/`, `..` or a drive.
+    let name = if is_sha1(sha1) {
+        sha1.to_owned()
+    } else {
+        let hex: String = sha1.bytes().map(|b| format!("{b:02x}")).collect();
+        format!("x{hex}")
+    };
+    // ASCII only, so the slice is on a character boundary.
+    let dir = name.get(..2).unwrap_or("x0");
+    data.cache().join("content").join(dir).join(&name)
+}
+
+/// 40 hex digits.
+pub fn is_sha1(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Hard-links (or copies) a cached file to `dest`, replacing what's there.
@@ -1140,6 +1155,18 @@ fn edit_entry(target: &Target, folder: &str, file: &str, f: impl FnOnce(&mut Loc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_paths_stay_in_the_cache() {
+        let data = DataDir::new(PathBuf::from("/d"));
+        let good = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(cache_path(&data, good), data.cache().join("content/01").join(good));
+        for bad in ["../../../etc/passwd", "/abs", "", "é", "C:\\x"] {
+            let p = cache_path(&data, bad);
+            assert!(p.starts_with(data.cache().join("content")), "{bad:?} -> {p:?}");
+            assert_eq!(p.components().count(), data.cache().join("content").components().count() + 2, "{bad:?}");
+        }
+    }
     use crate::modrinth::{FileHashes, VersionFile};
 
     fn v(id: &str, kind: &str, games: &[&str], loaders: &[&str]) -> Version {

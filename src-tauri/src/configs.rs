@@ -53,7 +53,9 @@ fn mtime_ms(meta: &fs::Metadata) -> u64 {
 pub fn list(game_dir: &Path) -> Vec<ConfigFile> {
     let mut out = Vec::new();
     for root in ROOTS {
-        walk(&game_dir.join(root), root, 0, &mut out);
+        if root_dir(game_dir, root).is_some() {
+            walk(&game_dir.join(root), root, 0, &mut out);
+        }
     }
     out.sort_by_key(|f| f.path.to_lowercase());
     out
@@ -80,6 +82,14 @@ fn walk(dir: &Path, rel: &str, depth: usize, out: &mut Vec<ConfigFile>) {
     }
 }
 
+/// The real path of an editable folder, if it is inside the game folder (a
+/// `config` folder that is a link to elsewhere is not offered).
+fn root_dir(game_dir: &Path, root: &str) -> Option<PathBuf> {
+    let base = game_dir.join(root).canonicalize().ok()?;
+    let game = game_dir.canonicalize().ok()?;
+    base.starts_with(&game).then_some(base)
+}
+
 /// The file `rel` names inside `game_dir`, if it is allowed: relative, no
 /// `..`, under one of [`ROOTS`], and (once links are resolved) still inside
 /// that root.
@@ -94,7 +104,7 @@ pub fn resolve(game_dir: &Path, rel: &str) -> CmdResult<PathBuf> {
         return err("Not a config file");
     }
     let full = game_dir.join(p);
-    let base = game_dir.join(root).canonicalize().map_err(|_| crate::state::CmdError("Not a config file".into()))?;
+    let base = root_dir(game_dir, root).ok_or_else(|| crate::state::CmdError("Not a config file".into()))?;
     // The file may not exist yet only when saving; check its folder then.
     let probe = if full.exists() { full.clone() } else { full.parent().map(Path::to_path_buf).unwrap_or_default() };
     match probe.canonicalize() {
@@ -128,8 +138,10 @@ pub fn write(path: &Path, text: &str, expected: Option<u64>) -> CmdResult<u64> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("config");
     let tmp = path.with_file_name(format!(".{name}.natsupak-tmp"));
     let io = |e: std::io::Error| crate::state::CmdError(format!("Cannot save: {e}"));
+    // A new file: never write through something already there (a link).
+    let _ = fs::remove_file(&tmp);
     {
-        let mut f = fs::File::create(&tmp).map_err(io)?;
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(io)?;
         f.write_all(text.as_bytes()).map_err(io)?;
         f.sync_all().map_err(io)?;
     }
@@ -209,6 +221,20 @@ mod tests {
             assert!(resolve(&dir, "config/out/x.jar").is_err(), "links out of the root are refused");
         }
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_config_folder_is_not_offered() {
+        let dir = tmp("linked-root");
+        let outside = tmp("linked-root-target");
+        fs::write(outside.join("secret.txt"), "s").unwrap();
+        fs::remove_dir_all(dir.join("config")).unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("config")).unwrap();
+        assert!(resolve(&dir, "config/secret.txt").is_err());
+        assert!(list(&dir).iter().all(|f| !f.path.starts_with("config/")));
+        fs::remove_dir_all(dir).ok();
+        fs::remove_dir_all(outside).ok();
     }
 
     #[test]

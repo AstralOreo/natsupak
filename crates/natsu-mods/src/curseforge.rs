@@ -614,7 +614,8 @@ fn safe_file_name(n: &str) -> bool {
 }
 
 /// Copies the pack's overrides folder into `game_dir`. Entries that would
-/// leave `game_dir`, and symlinks, are skipped. Returns how many files.
+/// leave `game_dir`, symlinks and the launcher's own files are skipped.
+/// Returns how many files.
 fn extract_overrides(pack: &Path, game_dir: &Path, prefix: &str) -> Result<usize> {
     use std::path::Component;
     let file = File::open(pack).map_err(|e| io(pack, e))?;
@@ -631,19 +632,15 @@ fn extract_overrides(pack: &Path, game_dir: &Path, prefix: &str) -> Result<usize
         {
             continue;
         }
+        if natsu_core::instance::is_launcher_file(rel) {
+            continue;
+        }
         let dest = game_dir.join(rel);
         if entry.is_dir() {
             std::fs::create_dir_all(&dest).map_err(|e| io(&dest, e))?;
             continue;
         }
-        if let Some(dir) = dest.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
-        }
-        if dest.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
-            std::fs::remove_file(&dest).map_err(|e| io(&dest, e))?;
-        }
-        let mut out = File::create(&dest).map_err(|e| io(&dest, e))?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| io(&dest, e))?;
+        crate::mrpack::write_new(&mut entry, &dest)?;
         written += 1;
     }
     Ok(written)

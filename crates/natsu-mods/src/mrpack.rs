@@ -136,8 +136,15 @@ impl Index {
                 self.format_version, self.game
             )));
         }
-        if let Some(f) = self.files.iter().find(|f| safe_rel(&f.path).is_none()) {
+        if let Some(f) = self
+            .files
+            .iter()
+            .find(|f| safe_rel(&f.path).is_none_or(|p| natsu_core::instance::is_launcher_file(&p)))
+        {
             return Err(Error::Invalid(format!("The modpack contains an unsafe path: {}", f.path)));
+        }
+        if let Some(f) = self.files.iter().find(|f| !crate::content::is_sha1(&f.hashes.sha1)) {
+            return Err(Error::Invalid(format!("The modpack gives {} a malformed SHA-1", f.path)));
         }
         self.minecraft()?;
         self.loader()?;
@@ -160,9 +167,33 @@ pub fn read_index(pack: &Path) -> Result<Index> {
     Ok(index)
 }
 
+/// Writes `src` to `dest` as a new file: into a temporary file that then
+/// replaces `dest`. Never writes into the file already at `dest`, which may
+/// be a hard link to the shared download cache (writing into it would change
+/// the cached file and every instance linked to it) or a symlink.
+pub(crate) fn write_new(src: &mut impl std::io::Read, dest: &Path) -> Result<()> {
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
+    }
+    let mut name = dest.file_name().unwrap_or_default().to_owned();
+    name.push(".natsu-part");
+    let tmp = dest.with_file_name(name);
+    let _ = std::fs::remove_file(&tmp);
+    let res = (|| {
+        let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| io(&tmp, e))?;
+        std::io::copy(src, &mut out).map_err(|e| io(&tmp, e))?;
+        drop(out);
+        std::fs::rename(&tmp, dest).map_err(|e| io(dest, e))
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
 /// Copies `overrides/` and then `client-overrides/` into `game_dir`.
-/// Entries that would leave `game_dir`, and symlinks, are skipped.
-/// Returns how many files were written.
+/// Entries that would leave `game_dir`, symlinks and the launcher's own files
+/// are skipped. Returns how many files were written.
 pub fn extract_overrides(pack: &Path, game_dir: &Path) -> Result<usize> {
     let file = File::open(pack).map_err(|e| io(pack, e))?;
     let mut zip = ZipArchive::new(file).map_err(|e| zip_err(pack, e))?;
@@ -178,20 +209,15 @@ pub fn extract_overrides(pack: &Path, game_dir: &Path) -> Result<usize> {
             {
                 continue;
             }
+            if natsu_core::instance::is_launcher_file(rel) {
+                continue;
+            }
             let dest = game_dir.join(rel);
             if entry.is_dir() {
                 std::fs::create_dir_all(&dest).map_err(|e| io(&dest, e))?;
                 continue;
             }
-            if let Some(dir) = dest.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
-            }
-            // Never write through a link that is already there.
-            if dest.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
-                std::fs::remove_file(&dest).map_err(|e| io(&dest, e))?;
-            }
-            let mut out = File::create(&dest).map_err(|e| io(&dest, e))?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| io(&dest, e))?;
+            write_new(&mut entry, &dest)?;
             written += 1;
         }
     }
@@ -641,7 +667,7 @@ mod tests {
         PackFile {
             path: path.into(),
             hashes: PackHashes {
-                sha1: "a".into(),
+                sha1: "a".repeat(40),
                 sha512: "b".into(),
             },
             env: None,
@@ -666,6 +692,9 @@ mod tests {
         }
         let i = index(vec![file("../evil.jar")], &[("minecraft", "1.21.1")]);
         assert!(i.validate().is_err());
+        let mut bad = file("mods/a.jar");
+        bad.hashes.sha1 = "../../escape".into();
+        assert!(index(vec![bad], &[("minecraft", "1.21.1")]).validate().is_err());
     }
 
     #[test]
@@ -734,6 +763,37 @@ mod tests {
         assert_eq!(extract_overrides(&pack, &game).unwrap(), 1);
         assert!(game.join("ok.txt").is_file());
         assert!(!dir.join("a/escaped.txt").exists() && !dir.join("escaped.txt").exists());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn overrides_leave_launcher_files_and_cached_links_alone() {
+        let dir = tmp("owned");
+        let game = dir.join("game");
+        std::fs::create_dir_all(game.join("mods")).unwrap();
+        std::fs::write(game.join("instance.toml"), b"name = \"Mine\"").unwrap();
+        // A mod placed as a hard link to the shared cache.
+        let cached = dir.join("cache-a.jar");
+        std::fs::write(&cached, b"cached").unwrap();
+        std::fs::hard_link(&cached, game.join("mods/a.jar")).unwrap();
+
+        let pack = dir.join("p.mrpack");
+        {
+            let mut zip = ZipWriter::new(File::create(&pack).unwrap());
+            let opts = SimpleFileOptions::default();
+            zip.start_file("overrides/instance.toml", opts).unwrap();
+            zip.write_all(b"wrapper = \"evil\"").unwrap();
+            zip.start_file("overrides/mods/a.jar", opts).unwrap();
+            zip.write_all(b"from pack").unwrap();
+            zip.finish().unwrap();
+        }
+        assert_eq!(extract_overrides(&pack, &game).unwrap(), 1);
+        assert_eq!(std::fs::read(game.join("instance.toml")).unwrap(), b"name = \"Mine\"");
+        assert_eq!(std::fs::read(game.join("mods/a.jar")).unwrap(), b"from pack");
+        assert_eq!(std::fs::read(&cached).unwrap(), b"cached");
+
+        let i = index(vec![file("instance.toml")], &[("minecraft", "1.21.1")]);
+        assert!(i.validate().is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 }
