@@ -7,10 +7,34 @@
   // HTML. Sanitized; project links open in the app, others in the browser.
   let { text }: { text: string } = $props();
 
+  // Video players the descriptions may embed (YouTube, Vimeo); any other
+  // iframe is dropped. Its own sanitizer so the hook stays local.
+  const purify = DOMPurify(window);
+  const VIDEO_HOSTS = ["www.youtube.com", "www.youtube-nocookie.com", "youtube.com", "youtube-nocookie.com", "player.vimeo.com"];
+  purify.addHook("uponSanitizeElement", (node, data) => {
+    if (data.tagName !== "iframe") return;
+    let ok = false;
+    try {
+      const u = new URL((node as Element).getAttribute("src") ?? "", "https://invalid.invalid");
+      ok = u.protocol === "https:" && VIDEO_HOSTS.includes(u.hostname);
+    } catch {
+      /* not a URL */
+    }
+    if (!ok) node.parentNode?.removeChild(node);
+  });
+  purify.addHook("afterSanitizeAttributes", (node) => {
+    if (node.nodeName !== "IFRAME") return;
+    node.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
+    node.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+    node.setAttribute("loading", "lazy");
+  });
+
   let html = $derived(
-    DOMPurify.sanitize(marked.parse(text ?? "", { async: false, gfm: true }) as string, {
-      FORBID_TAGS: ["style", "form", "input", "button", "iframe"],
+    purify.sanitize(marked.parse(text ?? "", { async: false, gfm: true }) as string, {
+      FORBID_TAGS: ["style", "form", "input", "button"],
       FORBID_ATTR: ["style"],
+      ADD_TAGS: ["iframe"],
+      ADD_ATTR: ["allow", "allowfullscreen", "frameborder"],
     }),
   );
 
@@ -85,6 +109,17 @@
     height: auto;
     border-radius: var(--radius-sm);
     vertical-align: middle;
+  }
+
+  .md :global(iframe),
+  .md :global(video) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: #000;
   }
 
   .md :global(code) {
