@@ -41,7 +41,8 @@ the Natsupak palette or from your GTK theme.
   restart of the launcher.
 - **Discord Rich Presence** for the screen you're on and the game you play.
 - **Self-updating**: the AppImage and the Windows installer update themselves
-  from the Gitea releases, with each download checked against `SHA256SUMS.txt`.
+  from the Gitea releases, with each download checked against `SHA256SUMS.txt`,
+  whose release signature is checked first.
 - **Native feel**: no browser menus or shortcuts, plus light/dark or GTK colours
   and window transparency.
 
@@ -64,8 +65,16 @@ Get the newest version from the [releases](https://github.com/AstralOreo/natsupa
 | Arch, CachyOS | `packaging/arch/PKGBUILD` (`natsupak-git`), or the AppImage |
 | Windows 10/11 | `Natsupak_<version>_x64-setup.exe` (updates itself), `.msi`, or the portable `.exe` |
 
-Check downloads against `SHA256SUMS.txt`. The Windows files are unsigned, so
-SmartScreen warns the first time.
+Check downloads against `SHA256SUMS.txt`. From 0.3.5 that file is signed with
+[minisign](https://jedisct1.github.io/minisign/) (`SHA256SUMS.txt.minisig`); the
+public key is
+
+```
+RWS8xBKEX0H3yug0waZZUjPzUgzzCHK92RniDkb4BByUz9obLRN7TZd6
+```
+
+so `minisign -Vm SHA256SUMS.txt -P RWS8xBKEX0H3yug0waZZUjPzUgzzCHK92RniDkb4BByUz9obLRN7TZd6`
+checks it. The Windows files are not Authenticode-signed, so SmartScreen warns the first time.
 
 More documentation: the design in [docs/SPEC.md](docs/SPEC.md), Microsoft sign-in
 setup in [docs/AZURE.md](docs/AZURE.md), and publishing mods on Gitea in [docs/GITEA.md](docs/GITEA.md).
@@ -141,6 +150,11 @@ npm run tauri -- build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-
 Drop `--no-bundle` to get the NSIS installer (needs `makensis`, AUR `nsis`). Tests
 run under Wine: `cargo xwin test --target x86_64-pc-windows-msvc --workspace`. GitHub Actions (`.github/workflows/build.yml`) also builds
 both systems on every push to `main` as a check.
+
+Releases: every release must carry `SHA256SUMS.txt` and its signature,
+made with the maintainer's secret key (`rsign sign -W -s <key> SHA256SUMS.txt`,
+[rsign2](https://github.com/jedisct1/rsign2)); the self-updater refuses a
+release without a valid signature (`src-tauri/src/update.rs`, `RELEASE_KEY`).
 
 On Windows the config is `%APPDATA%\natsupak\config.toml` and the suggested data
 folder `%APPDATA%\natsupak`. Linux-only features (GTK theme colours, GPU selection,

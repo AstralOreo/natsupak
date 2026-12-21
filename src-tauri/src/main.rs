@@ -42,6 +42,15 @@ fn main() {
     let state = AppState::new(config).expect("failed to create HTTP client");
 
     tauri::Builder::default()
+        // First, so a second start hands over to the running app and quits
+        // before setting anything up.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(desktop::navigation_guard())

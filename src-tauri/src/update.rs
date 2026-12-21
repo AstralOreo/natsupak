@@ -127,6 +127,18 @@ fn pick(method: Method, assets: &[Asset]) -> Option<&Asset> {
 }
 
 /// The SHA-256 listed for `name` in a `sha256sum` output.
+/// The public half of the release signing key (minisign, Ed25519). The
+/// secret half stays with the maintainer and signs each release's
+/// SHA256SUMS.txt (see README "Releases").
+const RELEASE_KEY: &str = "RWS8xBKEX0H3yug0waZZUjPzUgzzCHK92RniDkb4BByUz9obLRN7TZd6";
+
+fn verify_sums(sums: &[u8], minisig: &str) -> natsu_core::Result<()> {
+    let bad = |what: &str| Error::Invalid(format!("The release's SHA256SUMS.txt signature {what}; not updating."));
+    let key = minisign_verify::PublicKey::from_base64(RELEASE_KEY).map_err(|_| bad("key is unreadable"))?;
+    let sig = minisign_verify::Signature::decode(minisig).map_err(|_| bad("is unreadable"))?;
+    key.verify(sums, &sig, false).map_err(|_| bad("does not match"))
+}
+
 fn expected_sha(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|line| {
         let (hash, file) = line.split_once(char::is_whitespace)?;
@@ -169,6 +181,16 @@ async fn release_sha(dl: &Downloader, r: &Release, asset: &Asset) -> natsu_core:
         .map(|a| a.browser_download_url.clone())
         .ok_or_else(|| Error::Invalid("The release has no SHA256SUMS.txt, so the download can't be checked.".into()))?;
     let sums = dl.get_bytes(&sums_url).await?;
+    // The list is only trusted when signed with the release key, so a
+    // changed release (files and list together) is refused.
+    let sig_url = r
+        .assets
+        .iter()
+        .find(|a| a.name == "SHA256SUMS.txt.minisig")
+        .map(|a| a.browser_download_url.clone())
+        .ok_or_else(|| Error::Invalid("The release has no SHA256SUMS.txt.minisig, so the download can't be trusted.".into()))?;
+    let sig = dl.get_bytes(&sig_url).await?;
+    verify_sums(&sums, &String::from_utf8_lossy(&sig))?;
     expected_sha(&String::from_utf8_lossy(&sums), &asset.name)
         .ok_or_else(|| Error::Invalid(format!("SHA256SUMS.txt does not list {}.", asset.name)))
 }
@@ -294,6 +316,17 @@ pub fn restart_to_update(app: AppHandle) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Signed with the release key: `rsign sign -t test` over the text below.
+    const SIG: &str = "untrusted comment: signature from rsign secret key\nRUS8xBKEX0H3ymaMW2pmdXw24gQPnx/oPkTmdH9VzqdAN7PDqsauKksNtjx+uHkNhzE2gXl05OVOTWi42umN/CsqivDf+U8OtgI=\ntrusted comment: test\nq8cCvhkZzDAp59vF1I6ZZLO9/q3XqPYyOwUOLL9Y9WFQbg3lCBqZO5Of/m+2TMhM/W87YSZLUr1Km5e7OT94CQ==\n";
+
+    #[test]
+    fn sums_need_the_release_signature() {
+        let sums = b"abc  natsupak.AppImage\n";
+        assert!(verify_sums(sums, SIG).is_ok());
+        assert!(verify_sums(b"abd  natsupak.AppImage\n", SIG).is_err());
+        assert!(verify_sums(sums, "garbage").is_err());
+    }
 
     #[test]
     fn compares_versions() {
