@@ -57,7 +57,7 @@ pub struct AppState {
     pub login_task: Mutex<Option<AbortHandle>>,
     pub discord: crate::discord::Discord,
     /// The Gitea token from the keyring, once read (`None` = not read yet).
-    pub gitea_token: tokio::sync::Mutex<Option<Option<String>>>,
+    pub gitea_token: tokio::sync::Mutex<Option<(String, Option<String>)>>,
 }
 
 impl AppState {
@@ -132,12 +132,14 @@ impl AppState {
 
     /// The keyring token for a Gitea URL (read once, then cached).
     pub async fn gitea_token(&self, url: &str) -> Option<String> {
+        let key = crate::gitea::token_key(url);
         let mut cached = self.gitea_token.lock().await;
-        if cached.is_none() {
-            let key = crate::gitea::token_key(url);
-            *cached = Some(natsu_auth::tokens::load("gitea", &key).await.ok().flatten());
+        // Cached per server, so a token is never sent to another one.
+        if cached.as_ref().is_none_or(|(k, _)| *k != key) {
+            let token = natsu_auth::tokens::load("gitea", &key).await.ok().flatten();
+            *cached = Some((key, token));
         }
-        cached.clone().flatten()
+        cached.as_ref().and_then(|(_, t)| t.clone())
     }
 
     pub fn next_task_id(&self) -> u64 {

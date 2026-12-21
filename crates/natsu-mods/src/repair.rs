@@ -41,6 +41,7 @@ pub async fn fetch_pack(cat: &Catalog, data: &DataDir, version_id: &str) -> Resu
     let dest = if is_sha1(&file.hashes.sha1) {
         cache_path(data, &file.hashes.sha1)
     } else {
+        crate::content::check_file_name(&file.filename)?;
         data.cache().join("content").join("incoming").join(&file.filename)
     };
     cat.downloader()

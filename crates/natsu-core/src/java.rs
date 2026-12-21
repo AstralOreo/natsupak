@@ -3,7 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use natsu_download::{DownloadItem, Downloader, ProgressFn};
@@ -89,6 +89,30 @@ pub fn java_binary(data: &DataDir, component: &str) -> PathBuf {
 
 pub const JAVA_EXE: &str = if cfg!(windows) { "java.exe" } else { "java" };
 
+/// Whether the link at `link` pointing to `target` (relative to the link's
+/// folder) stays inside `root`, judged on the path text alone.
+fn link_stays_inside(root: &Path, link: &Path, target: &str) -> bool {
+    use std::path::Component;
+    let t = Path::new(target);
+    if t.is_absolute() || t.has_root() {
+        return false;
+    }
+    let Some(parent) = link.parent().and_then(|p| p.strip_prefix(root).ok()) else { return false };
+    let mut depth = parent.components().count() as i64;
+    for c in t.components() {
+        match c {
+            Component::Normal(_) => depth += 1,
+            Component::ParentDir => depth -= 1,
+            Component::CurDir => {}
+            _ => return false,
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    true
+}
+
 /// Installs (or updates) a runtime component and returns its `java` binary.
 /// Offline, an already-installed runtime is used as is.
 pub async fn ensure_runtime(
@@ -97,6 +121,9 @@ pub async fn ensure_runtime(
     component: &str,
     progress: Option<ProgressFn>,
 ) -> Result<PathBuf> {
+    if !crate::paths::valid_id(component) {
+        return Err(Error::Invalid(format!("invalid runtime component `{component}`")));
+    }
     let dir = data.runtime(component);
     let java = java_binary(data, component);
     let marker = dir.join(MARKER);
@@ -134,7 +161,13 @@ pub async fn ensure_runtime(
                     .size(Some(downloads.raw.size))
                     .executable(*executable),
             ),
-            RuntimeFile::Link { target } => links.push((path, target.clone())),
+            RuntimeFile::Link { target } => {
+                // A link may only point inside the runtime folder.
+                if !link_stays_inside(&dir, &path, target) {
+                    return Err(Error::Invalid(format!("runtime link `{rel}` points outside the runtime")));
+                }
+                links.push((path, target.clone()))
+            }
         }
     }
     dl.download_all(items, progress).await?;
@@ -159,4 +192,19 @@ pub async fn ensure_runtime(
     }
     fs::write(&marker, &entry.manifest.sha1).at(&marker)?;
     Ok(java)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::link_stays_inside;
+    use std::path::Path;
+
+    #[test]
+    fn links_stay_inside_the_runtime() {
+        let root = Path::new("/r/jre");
+        assert!(link_stays_inside(root, &root.join("lib/a"), "b"));
+        assert!(link_stays_inside(root, &root.join("lib/a"), "../bin/java"));
+        assert!(!link_stays_inside(root, &root.join("lib/a"), "../../etc/passwd"));
+        assert!(!link_stays_inside(root, &root.join("a"), "/etc/passwd"));
+    }
 }

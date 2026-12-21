@@ -239,6 +239,10 @@ pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> CmdRe
     let Some(asset) = pick(method, &r.assets).cloned() else {
         return Err(CmdError("This copy of Natsupak can't update itself; download the new version from the release page.".into()));
     };
+    // The name comes from the server and is joined onto a local folder.
+    if !natsu_core::paths::valid_id(&asset.name) {
+        return Err(CmdError(format!("The release lists an invalid file name: {}", asset.name)));
+    }
     let sha = release_sha(&state.dl(), &r, &asset).await?;
 
     // AppImage: download next to the running file so the final rename stays

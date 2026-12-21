@@ -158,13 +158,25 @@ pub fn open_path(app: AppHandle, state: State<'_, AppState>, path: String) -> Cm
     let data = state.data()?;
     let root = data.root().canonicalize()?;
     let target = PathBuf::from(&path);
+    // Judge the path before creating anything: no `..`, and the nearest
+    // folder that exists must be inside the data folder (symlinks resolved).
+    let plain = !target.components().any(|c| matches!(c, std::path::Component::ParentDir));
+    let inside = target
+        .ancestors()
+        .find(|a| a.exists())
+        .and_then(|a| a.canonicalize().ok())
+        .is_some_and(|a| a.starts_with(&root));
+    if !plain || !inside {
+        return err("Only paths inside the data folder can be opened");
+    }
     if !target.exists() {
         std::fs::create_dir_all(&target)?;
     }
-    if !target.canonicalize()?.starts_with(&root) {
+    let target = target.canonicalize()?;
+    if !target.starts_with(&root) {
         return err("Only paths inside the data folder can be opened");
     }
-    Ok(crate::desktop::open(&app, &path)?)
+    Ok(crate::desktop::open(&app, &target.to_string_lossy())?)
 }
 
 #[tauri::command]

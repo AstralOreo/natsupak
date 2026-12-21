@@ -144,6 +144,13 @@ impl DataDir {
     }
 }
 
+/// Whether `id` can be one path component: ids from remote metadata
+/// (inherited versions, asset indexes, runtime components) are joined onto
+/// data-folder paths.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id != "." && id != ".." && !id.contains(['/', '\\', '\0', ':'])
+}
+
 /// Joins a relative path from remote metadata onto `base`, rejecting
 /// absolute paths and `..` components.
 pub(crate) fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
@@ -169,6 +176,16 @@ mod tests {
         assert_eq!(safe_join(base, "a/b.ogg"), Some(PathBuf::from("/data/a/b.ogg")));
         assert_eq!(safe_join(base, "../etc/passwd"), None);
         assert_eq!(safe_join(base, "/etc/passwd"), None);
+    }
+
+    #[test]
+    fn ids_are_single_components() {
+        for ok in ["1.21.1", "jre-legacy", "neoforge-21.1.172", "12"] {
+            assert!(valid_id(ok), "{ok}");
+        }
+        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "C:x"] {
+            assert!(!valid_id(bad), "{bad}");
+        }
     }
 }
 

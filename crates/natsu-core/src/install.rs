@@ -88,6 +88,14 @@ pub struct PreparedVersion {
     pub java: PathBuf,
 }
 
+fn check_id(what: &str, id: &str) -> Result<()> {
+    if crate::paths::valid_id(id) {
+        Ok(())
+    } else {
+        Err(Error::Invalid(format!("invalid {what} id `{id}`")))
+    }
+}
+
 /// Resolves aliases (`release`, `snapshot`) to a concrete version id.
 pub async fn resolve_version_id(dl: &Downloader, data: &DataDir, id: &str) -> Result<String> {
     let manifest = fetch_manifest(dl, data).await?;
@@ -101,6 +109,7 @@ pub async fn resolve_version_id(dl: &Downloader, data: &DataDir, id: &str) -> Re
 /// Versions missing from the manifest (custom/loader profiles) are loaded
 /// from disk.
 pub async fn load_version(dl: &Downloader, data: &DataDir, id: &str) -> Result<VersionJson> {
+    check_id("version", id)?;
     let path = data.version_json(id);
     let manifest = fetch_manifest(dl, data).await;
     match manifest.as_ref().ok().and_then(|m| m.get(id)) {
@@ -188,6 +197,12 @@ pub async fn prepare_version(
             .size(client.size),
     );
 
+    if let Some(c) = version.logging.as_ref().and_then(|l| l.client.as_ref()) {
+        check_id("logging config", &c.file.id)?;
+    }
+    if let Some(index) = &version.asset_index {
+        check_id("asset index", &index.id)?;
+    }
     let log_config = version.logging.as_ref().and_then(|l| l.client.as_ref()).map(|c| {
         let path = data.log_config(&c.file.id);
         items.push(

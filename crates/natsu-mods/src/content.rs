@@ -914,6 +914,11 @@ pub async fn install(
     // Download into the shared cache, then place into the instance. Files
     // without a known SHA-1 (Gitea releases made by hand) go to a temporary
     // name first and are moved into the cache once hashed.
+    for (v, _, _) in &plan {
+        if let Some(f) = v.primary_file() {
+            check_file_name(&f.filename)?;
+        }
+    }
     let unhashed = |i: usize, f: &crate::modrinth::VersionFile| {
         data.cache().join("content").join("incoming").join(format!("{i}-{}", f.filename))
     };
@@ -949,9 +954,6 @@ pub async fn install(
     for (version, kind, dependency) in plan {
         let file = version.primary_file().expect("filtered above").clone();
         let folder = kind.folder().expect("checked above");
-        if file.filename.contains(['/', '\\']) || file.filename.starts_with('.') {
-            return Err(Error::Invalid(format!("refusing file name {}", file.filename)));
-        }
         let dir = target.game_dir.join(folder);
         let old = by_project.get(version.project_id.as_str());
         let enabled = old.is_none_or(|o| o.enabled);
@@ -1179,8 +1181,10 @@ fn gitea_update<'a>(versions: &'a [Version], i: &Installed, target: &Target, kin
     (i.version_id.as_deref() != Some(v.id.as_str()) && !same_file).then_some(v)
 }
 
-fn check_file_name(file: &str) -> Result<()> {
-    if file.is_empty() || file.starts_with('.') || file.contains(['/', '\\']) {
+/// Rejects a file name that is not a plain name in the folder it is placed
+/// in (empty, hidden, or with a path separator).
+pub fn check_file_name(file: &str) -> Result<()> {
+    if file.is_empty() || file.starts_with('.') || file.contains(['/', '\\', '\0']) {
         return Err(Error::Invalid(format!("not a content file: {file}")));
     }
     Ok(())

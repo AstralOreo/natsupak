@@ -77,6 +77,8 @@ pub async fn gitea_save(
             natsu_auth::tokens::save("gitea", &key, &format!("Natsupak: Gitea {key}"), t).await?;
         }
     }
+    // Also when saving fails: the keyring may have changed already.
+    *state.gitea_token.lock().await = None;
     {
         let mut cfg = state.config.write().unwrap();
         cfg.gitea = url.map(|url| GiteaSource { url, topic, owner });

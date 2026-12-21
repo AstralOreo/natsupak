@@ -365,6 +365,7 @@ async fn curseforge_pack_install(
         let (cf, mr, data) = (cf.clone(), mr.clone(), data.clone());
         move |progress| async move {
             let dest = if file.hashes.sha1.is_empty() {
+                content::check_file_name(&file.filename)?;
                 data.cache().join("content").join("incoming").join(&file.filename)
             } else {
                 content::cache_path(&data, &file.hashes.sha1)
