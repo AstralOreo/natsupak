@@ -254,21 +254,25 @@ pub fn build_command(
 
     // JVM arguments
     let mut args = Vec::new();
-    match &version.arguments {
-        Some(a) if !a.jvm.is_empty() => args.extend(expand(&a.jvm, &features).map(sub)),
-        _ => {
-            // Pre-1.13 versions carry no JVM arguments; these match the vanilla launcher.
-            for a in [
+    let jvm: Vec<&str> = match &version.arguments {
+        Some(a) => expand(&a.jvm, &features).collect(),
+        None => Vec::new(),
+    };
+    // Pre-1.13 versions carry no JVM arguments, and an old modded profile
+    // may add some without the class path: then the vanilla launcher's
+    // defaults come first.
+    if !jvm.iter().any(|a| a.contains("${classpath}")) {
+        for a in [
                 "-Djava.library.path=${natives_directory}",
                 "-Dminecraft.launcher.brand=${launcher_name}",
                 "-Dminecraft.launcher.version=${launcher_version}",
                 "-cp",
                 "${classpath}",
             ] {
-                args.push(sub(a));
-            }
+            args.push(sub(a));
         }
     }
+    args.extend(jvm.into_iter().map(sub));
     if let (Some(path), Some(client)) = (
         &prepared.log_config,
         version.logging.as_ref().and_then(|l| l.client.as_ref()),

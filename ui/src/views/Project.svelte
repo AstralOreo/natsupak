@@ -85,10 +85,15 @@
   let packBusy = $state(false);
   let anyCompatible = $derived(!target || (versions ?? []).some(compatible));
 
+  let pickedVersion = $state<string | null>(null);
+
   function install(versionId: string | null = null) {
     if (!project) return;
     if (target) browse.install(target.id, project.id, project.title, versionId);
-    else pickerOpen = true;
+    else {
+      pickedVersion = versionId;
+      pickerOpen = true;
+    }
   }
 
   async function installPack(v: ModrinthVersion) {
@@ -306,6 +311,7 @@
 
 <InstallTargetDialog
   bind:open={pickerOpen}
+  versionId={pickedVersion}
   project={project ? { id: project.id, title: project.title, type: project.project_type, loaders: project.loaders } : null}
 />
 

@@ -10,8 +10,13 @@
   let {
     open = $bindable(false),
     project,
-  }: { open?: boolean; project: { id: string; title: string; type: ProjectType; loaders?: string[] } | null } =
-    $props();
+    versionId = null,
+  }: {
+    open?: boolean;
+    project: { id: string; title: string; type: ProjectType; loaders?: string[] } | null;
+    /** A specific version to install; the newest compatible one when null. */
+    versionId?: string | null;
+  } = $props();
 
   let remember = $state(true);
 
@@ -34,7 +39,7 @@
       browse.targetId = inst.id;
       browse.search();
     }
-    await browse.install(inst.id, project.id, project.title);
+    await browse.install(inst.id, project.id, project.title, versionId);
   }
 </script>
 

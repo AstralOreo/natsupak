@@ -76,8 +76,14 @@ fn platform_key() -> &'static str {
         (true, "x86") => "windows-x86",
         (true, "aarch64") => "windows-arm64",
         (true, _) => "windows-x64",
+        (false, _) if cfg!(target_os = "macos") => {
+            if std::env::consts::ARCH == "aarch64" { "mac-os-arm64" } else { "mac-os" }
+        }
         (false, "x86") => "linux-i386",
-        (false, _) => "linux", // Mojang only ships x86 Linux runtimes
+        (false, "x86_64") => "linux",
+        // Mojang ships no runtime for other Linux CPUs (ARM): asking for
+        // one fails with "no Java runtime", so a Java path must be set.
+        (false, _) => "linux-unsupported",
     }
 }
 

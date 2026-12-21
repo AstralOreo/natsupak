@@ -416,10 +416,13 @@ impl Modrinth {
     }
 
     pub async fn projects(&self, ids: &[String]) -> Result<Vec<Project>> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
+        // In pieces: a big modpack's ids in one URL are refused as too long.
+        let mut out = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(100) {
+            let part: Vec<Project> = self.get(&format!("{API}/projects?ids={}", json_list(chunk))).await?;
+            out.extend(part);
         }
-        self.get(&format!("{API}/projects?ids={}", json_list(ids))).await
+        Ok(out)
     }
 
     pub async fn members(&self, id_or_slug: &str) -> Result<Vec<TeamMember>> {

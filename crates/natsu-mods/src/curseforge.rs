@@ -103,6 +103,9 @@ pub fn cdn_url(file_id: u64, file_name: &str) -> String {
 pub struct CfMod {
     pub id: u64,
     pub name: String,
+    /// Mod, resource pack, shader… (decides the folder a pack file goes to).
+    #[serde(default)]
+    pub class_id: Option<u32>,
     #[serde(default)]
     pub links: CfLinks,
     #[serde(default)]
@@ -253,6 +256,20 @@ impl CurseForge {
     }
 
     /// Project metadata (name, page) for each id.
+    /// The game folder for each project's files (`mods`, `resourcepacks`,
+    /// `shaderpacks`); `mods` when CurseForge does not say.
+    pub async fn folders(&self, project_ids: &[u64]) -> HashMap<u64, &'static str> {
+        let mut ids = project_ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        self.mods(&ids)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| (m.id, crate::cfbrowse::kind_of(m.class_id).folder().unwrap_or("mods")))
+            .collect()
+    }
+
     pub async fn mods(&self, ids: &[u64]) -> Result<Vec<CfMod>> {
         let mut out = Vec::new();
         for chunk in ids.chunks(500) {
@@ -536,11 +553,15 @@ async fn fill(
     progress: Option<ProgressFn>,
 ) -> Result<Filled> {
     let game_dir = inst.game_dir();
-    let mods_dir = game_dir.join("mods");
-    std::fs::create_dir_all(&mods_dir).map_err(|e| io(&mods_dir, e))?;
 
     let ids: Vec<u64> = manifest.files.iter().map(|f| f.file_id).collect();
     let found: HashMap<u64, CfFile> = cf.files(&ids).await?.into_iter().map(|f| (f.id, f)).collect();
+    let pids: Vec<u64> = manifest.files.iter().map(|f| f.project_id).collect();
+    let folders = cf.folders(&pids).await;
+    for folder in folders.values().copied().chain(["mods"]) {
+        let dir = game_dir.join(folder);
+        std::fs::create_dir_all(&dir).map_err(|e| io(&dir, e))?;
+    }
 
     let mut items = Vec::new();
     let mut origins = Vec::new();
@@ -549,13 +570,14 @@ async fn fill(
     for mf in &manifest.files {
         match found.get(&mf.file_id).filter(|f| safe_file_name(&f.file_name)) {
             Some(f) => {
+                let folder = folders.get(&mf.project_id).copied().unwrap_or("mods");
                 items.push(
-                    DownloadItem::new(f.url(), mods_dir.join(&f.file_name))
+                    DownloadItem::new(f.url(), game_dir.join(folder).join(&f.file_name))
                         .sha1(f.sha1().map(str::to_owned))
                         .size((f.file_length > 0).then_some(f.file_length)),
                 );
                 origins.push(content::Origin {
-                    path: format!("mods/{}", f.file_name),
+                    path: format!("{folder}/{}", f.file_name),
                     project_id: crate::cfbrowse::project_id(mf.project_id),
                     version_id: crate::cfbrowse::version_id(mf.project_id, mf.file_id),
                     version_number: Some(f.file_name.rsplit_once('.').map_or(f.file_name.as_str(), |(s, _)| s).to_owned()),

@@ -20,6 +20,15 @@
   const kinds: (LoaderKind | null)[] = [null, "fabric", "quilt", "forge", "neoforge"];
 
   let kind = $state<LoaderKind | null>(loader?.kind ?? null);
+  /** The value this picker last gave `loader`; anything else came from outside (e.g. Revert). */
+  let ours: Loader | null = loader;
+  $effect(() => {
+    const l = loader;
+    if (l !== ours) {
+      ours = l;
+      kind = l?.kind ?? null;
+    }
+  });
   let builds = $state<LoaderVersion[] | null>(null);
   let error = $state<string | null>(null);
   let showUnstable = $state(false);
@@ -32,10 +41,11 @@
     builds = null;
     error = null;
     if (!k || !mc) {
-      loader = null;
+      loader = ours = null;
       valid = true;
       return;
     }
+    valid = false; // until a build is chosen
     const key = `${k}:${mc}`;
     if (!cache.has(key)) cache.set(key, api.listLoaderVersions(k, mc));
     let stale = false;
@@ -46,7 +56,7 @@
         builds = list;
         const keep = loader?.kind === k && list.some((b) => b.version === loader!.version);
         const pick = keep ? loader!.version : (list.find((b) => b.recommended) ?? list[0])?.version;
-        loader = pick ? { kind: k, version: pick } : null;
+        loader = ours = pick ? { kind: k, version: pick } : null;
         valid = !!pick;
       })
       .catch((e) => {
@@ -91,7 +101,7 @@
         <Select
           label="{loaderNames[kind]} version"
           value={loader?.version ?? ""}
-          onchange={(v) => (loader = { kind: kind!, version: v })}
+          onchange={(v) => (loader = ours = { kind: kind!, version: v })}
           options={shown.map((b) => ({
             value: b.version,
             label: `${b.display}${b.recommended ? " (recommended)" : ""}${b.stable ? "" : " — unstable"}`,

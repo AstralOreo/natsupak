@@ -22,6 +22,7 @@
     signingIn = true;
     pending = true;
     const mine = ++attempt;
+    code = null;
     loginError = null;
     try {
       const account = await api.loginBrowser();
@@ -45,7 +46,9 @@
     code = null;
     loginError = null;
     try {
-      code = await api.startLogin();
+      const c = await api.startLogin();
+      if (mine !== attempt) return;
+      code = c;
       const account = await api.completeLogin();
       if (mine !== attempt) return;
       pending = false;

@@ -47,7 +47,15 @@ impl VersionJson {
     /// group, artifact and classifier) are dropped.
     pub fn merge_child(self, child: VersionJson) -> VersionJson {
         let parent = self;
-        let child_keys: std::collections::HashSet<String> = child.libraries.iter().map(Library::key).collect();
+        // Only a child library that applies on this system replaces the
+        // parent's: one for another OS must not drop this OS's library.
+        let here = Features::default();
+        let child_keys: std::collections::HashSet<String> = child
+            .libraries
+            .iter()
+            .filter(|l| rules_allow(&l.rules, &here))
+            .map(Library::key)
+            .collect();
         let mut libraries = child.libraries;
         libraries.extend(parent.libraries.into_iter().filter(|l| !child_keys.contains(&l.key())));
         let arguments = match (parent.arguments, child.arguments) {
@@ -67,10 +75,11 @@ impl VersionJson {
             arguments,
             asset_index: child.asset_index.or(parent.asset_index),
             assets: child.assets.or(parent.assets),
-            downloads: child.downloads.or(parent.downloads),
+            // An empty `downloads`/`logging` in a child does not hide the parent's.
+            downloads: child.downloads.filter(|d| d.client.is_some()).or(parent.downloads),
             libraries,
             java_version: child.java_version.or(parent.java_version),
-            logging: child.logging.or(parent.logging),
+            logging: child.logging.filter(|l| l.client.is_some()).or(parent.logging),
         }
     }
 
@@ -397,6 +406,25 @@ mod tests {
         assert_eq!(a.jvm.len(), 3);
         assert_eq!(a.game.len(), 2);
         assert!(m.downloads.is_some());
+    }
+
+    #[test]
+    fn child_for_another_os_or_empty_keeps_parent() {
+        let parent: VersionJson = serde_json::from_str(
+            r#"{"id":"p","mainClass":"M","downloads":{"client":{"url":"https://x/c.jar","sha1":"aa","size":1}},
+                "libraries":[{"name":"a:b:1"}]}"#,
+        )
+        .unwrap();
+        let other = if cfg!(windows) { "osx" } else { "windows" };
+        let child: VersionJson = serde_json::from_str(&format!(
+            r#"{{"id":"c","inheritsFrom":"p","mainClass":"M","downloads":{{}},
+                "libraries":[{{"name":"a:b:2","rules":[{{"action":"allow","os":{{"name":"{other}"}}}}]}}]}}"#
+        ))
+        .unwrap();
+        let m = parent.merge_child(child);
+        let names: Vec<&str> = m.libraries.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["a:b:2", "a:b:1"]);
+        assert!(m.downloads.and_then(|d| d.client).is_some());
     }
 
     #[test]

@@ -184,11 +184,13 @@ pub async fn repair_curseforge(
             curseforge::safe_file_name(&f.file_name).then_some((mf.project_id, f))
         })
         .collect();
+    let folders = cf.folders(&described.iter().map(|(pid, _)| *pid).collect::<Vec<_>>()).await;
+    let rel = |pid: &u64, f: &curseforge::CfFile| format!("{}/{}", folders.get(pid).copied().unwrap_or("mods"), f.file_name);
     let mut report = RepairReport::default();
     // Without a hash from CurseForge only a missing file can be told apart.
     let files: Vec<(String, String)> = described
         .iter()
-        .map(|(_, f)| (format!("mods/{}", f.file_name), f.sha1().unwrap_or_default().to_owned()))
+        .map(|(pid, f)| (rel(pid, f), f.sha1().unwrap_or_default().to_owned()))
         .collect();
     let todo: Vec<Todo> = plan(inst, &files, &mut report)
         .into_iter()
@@ -201,7 +203,7 @@ pub async fn repair_curseforge(
     let items = todo
         .iter()
         .filter_map(|t| {
-            let (_, f) = described.iter().find(|(_, f)| format!("mods/{}", f.file_name) == t.rel)?;
+            let (_, f) = described.iter().find(|(pid, f)| rel(pid, f) == t.rel)?;
             Some(
                 DownloadItem::new(f.url(), &t.dest)
                     .sha1(f.sha1().map(str::to_owned))
@@ -215,7 +217,7 @@ pub async fn repair_curseforge(
     let origins = described
         .iter()
         .map(|(pid, f)| Origin {
-            path: format!("mods/{}", f.file_name),
+            path: rel(pid, f),
             project_id: cfbrowse::project_id(*pid),
             version_id: cfbrowse::version_id(*pid, f.id),
             version_number: Some(f.file_name.rsplit_once('.').map_or(f.file_name.as_str(), |(s, _)| s).to_owned()),

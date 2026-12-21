@@ -266,10 +266,16 @@ fn unpack(installer: &Path, libraries: &Path, work: &Path) -> Result<Unpacked> {
 // Processors
 
 fn library_file(data: &DataDir, coords: &str) -> String {
+    library_path(data, coords).unwrap_or_default()
+}
+
+/// A processor jar or class-path entry: invalid coordinates are an error,
+/// not an empty entry (which Java reads as the current folder).
+fn library_path(data: &DataDir, coords: &str) -> Result<String> {
     maven_path(coords, None)
         .and_then(|rel| entry_path(&data.libraries(), &rel))
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .ok_or_else(|| Error::Invalid(format!("Forge installer names an invalid library `{coords}`")))
 }
 
 /// An install-profile `data` value: `[maven coords]`, `'literal'`, or a
@@ -362,7 +368,7 @@ async fn run_processors(
     };
     report(0);
     for (i, step) in steps.iter().enumerate() {
-        let jar = PathBuf::from(library_file(data, &step.jar));
+        let jar = PathBuf::from(library_path(data, &step.jar)?);
         let outputs: Vec<(PathBuf, String)> = step
             .outputs
             .iter()
@@ -381,7 +387,9 @@ async fn run_processors(
                 .map_err(|e| Error::Invalid(e.to_string()))??
         };
         let mut cp = vec![jar.to_string_lossy().into_owned()];
-        cp.extend(step.classpath.iter().map(|c| library_file(data, c)));
+        for c in &step.classpath {
+            cp.push(library_path(data, c)?);
+        }
         let args: Vec<String> = step.args.iter().map(|a| expand(a, vars, data)).collect();
 
         let mut cmd = tokio::process::Command::new(java);

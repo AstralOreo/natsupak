@@ -75,7 +75,7 @@ fn class_of(kind: ProjectType) -> Option<u32> {
     }
 }
 
-fn kind_of(class: Option<u32>) -> ProjectType {
+pub(crate) fn kind_of(class: Option<u32>) -> ProjectType {
     match class {
         Some(CLASS_MOD) => ProjectType::Mod,
         Some(CLASS_MODPACK) => ProjectType::Modpack,

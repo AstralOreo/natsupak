@@ -196,7 +196,11 @@ impl Defines {
         let open = e.find('(')?;
         let func = e[..open].trim().to_ascii_lowercase();
         let inner = e[open + 1..].strip_suffix(')')?;
-        let args = split_args(inner);
+        let mut args = split_args(inner);
+        // CSS Color 4: `rgb(r g b)` / `rgb(r g b / a)`, also what `css()` writes.
+        if matches!(func.as_str(), "rgb" | "rgba") && args.len() == 1 {
+            args = inner.split(|c: char| c.is_whitespace() || c == '/').filter(|a| !a.is_empty()).collect();
+        }
         let num = |i: usize| args.get(i).and_then(|a| number(a));
         match (func.as_str(), args.len()) {
             ("rgb" | "rgba", 3 | 4) => {
@@ -294,6 +298,7 @@ fn number(s: &str) -> Option<f64> {
         Some(p) => p.trim().parse::<f64>().ok().map(|v| v / 100.0),
         None => s.parse().ok(),
     }
+    .filter(|v: &f64| v.is_finite())
 }
 
 /// An rgb() channel: 0–255 or a percentage, as 0–1.
@@ -303,6 +308,8 @@ fn channel(s: &str) -> Option<f64> {
         Some(p) => p.trim().parse::<f64>().ok().map(|v| v / 100.0),
         None => s.parse::<f64>().ok().map(|v| v / 255.0),
     }
+    .filter(|v| v.is_finite())
+    .map(|v| v.clamp(0.0, 1.0))
 }
 
 fn hex(h: &str) -> Option<Color> {
@@ -360,6 +367,17 @@ mod tests {
         assert_eq!(d.get("e").unwrap().css(), "rgb(255 0 0 / 0.250)");
         assert_eq!(d.get("f").unwrap().css(), "#808080");
         assert!(d.get("missing").is_none());
+    }
+
+    #[test]
+    fn modern_rgb_and_round_trip() {
+        let d = defs("@define-color a rgb(255 0 0 / 0.5);\n@define-color b rgb(0 255 0);\n@define-color n rgb(NaN, 0, 0);");
+        let a = d.get("a").unwrap();
+        assert_eq!((a.r, a.g, a.a), (1.0, 0.0, 0.5));
+        assert_eq!(d.get("b").unwrap().g, 1.0);
+        assert!(d.get("n").is_none());
+        let again = defs(&format!("@define-color c {};", a.css()));
+        assert_eq!(again.get("c").unwrap().css(), a.css());
     }
 
     #[test]
