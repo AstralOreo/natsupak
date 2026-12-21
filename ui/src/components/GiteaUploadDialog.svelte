@@ -32,9 +32,12 @@
     if (!open) return;
     info = null;
     error = null;
+    // A reply for a file or dialog left meanwhile changes nothing.
+    let stale = false;
     api
       .giteaUploadInfo(inst.id, file)
       .then((i) => {
+        if (stale) return;
         info = i;
         repo = i.repo;
         title = i.title;
@@ -44,7 +47,12 @@
         gameVersions = i.game_versions.join(", ");
         changelog = "";
       })
-      .catch((e) => (error = message(e)));
+      .catch((e) => {
+        if (!stale) error = message(e);
+      });
+    return () => {
+      stale = true;
+    };
   });
 
   const list = (s: string) =>

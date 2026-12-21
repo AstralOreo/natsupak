@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { browse } from "../lib/browse.svelte";
   // Settings → Gitea: a server whose repos tagged with a topic are mods.
   // The token goes to the keyring; it is never shown again once saved.
   import { api, message } from "../lib/api";
@@ -36,6 +37,8 @@
     result = null;
     try {
       load(await api.giteaSave(url.trim() || null, topic.trim() || null, owner.trim() || null, token.trim() || null));
+      // The browser's list of sites follows the new setting.
+      await browse.checkSources();
       if (status?.url) await test();
     } catch (e) {
       error = message(e);

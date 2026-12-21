@@ -212,12 +212,21 @@ pub async fn read(portal: Option<&Portal>) -> Snapshot {
 
     // GTK_THEME=Name[:dark] overrides everything, as it does for GTK apps.
     let env = std::env::var("GTK_THEME").ok().filter(|v| !v.is_empty());
-    let (env_name, env_dark) = match env.as_deref().map(|v| v.split_once(':').unwrap_or((v, ""))) {
-        Some((n, variant)) => (Some(n.to_owned()), variant == "dark"),
-        None => (None, false),
+    // An explicit `:dark` or `:light` variant decides, over the desktop.
+    let (env_name, env_variant) = match env.as_deref().map(|v| v.split_once(':').unwrap_or((v, ""))) {
+        Some((n, variant)) => (
+            Some(n.to_owned()).filter(|n| !n.is_empty()),
+            match variant {
+                "dark" => Some(true),
+                "light" => Some(false),
+                _ => None,
+            },
+        ),
+        None => (None, None),
     };
     let name = env_name.or(ps.gtk_theme).or(ini_theme);
-    let want_dark = env_dark || ps.scheme == Some(Scheme::Dark) || (ps.scheme.is_none() && ini_dark);
+    let want_dark =
+        env_variant.unwrap_or_else(|| ps.scheme == Some(Scheme::Dark) || (ps.scheme.is_none() && ini_dark));
 
     let mut defs = Defines::default();
     if let Some(n) = &name
@@ -225,6 +234,7 @@ pub async fn read(portal: Option<&Portal>) -> Snapshot {
     {
         defs.load_file(&p);
     }
+    let portal_accent = ps.accent.is_some();
     if let Some(a) = ps.accent {
         defs.set("accent_bg_color", a.css());
         defs.set("accent_color", a.css());
@@ -237,9 +247,14 @@ pub async fn read(portal: Option<&Portal>) -> Snapshot {
     let bg = defs.first(&["window_bg_color", "theme_bg_color", "bg_color"]);
     let fg = defs.first(&["window_fg_color", "theme_fg_color", "fg_color"]);
     let accent = defs.first(&["accent_bg_color", "theme_selected_bg_color", "accent_color", "selected_bg_color"]);
-    let accent_fg = defs
-        .first(&["accent_fg_color", "theme_selected_fg_color", "selected_fg_color"])
-        .or_else(|| accent.map(|a| a.contrasting()));
+    // With the desktop's accent the theme's own selected-text colour was
+    // made for another background: only a user override (gtk.css) counts.
+    let fg_names: &[&str] = if portal_accent {
+        &["accent_fg_color"]
+    } else {
+        &["accent_fg_color", "theme_selected_fg_color", "selected_fg_color"]
+    };
+    let accent_fg = defs.first(fg_names).or_else(|| accent.map(|a| a.contrasting()));
     let scheme = ps
         .scheme
         .or_else(|| bg.map(|b| if b.luminance() < 0.2 { Scheme::Dark } else { Scheme::Light }))

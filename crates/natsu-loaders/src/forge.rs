@@ -338,6 +338,8 @@ fn main_class(jar: &Path) -> Result<String> {
         .map_err(|e| zip_err(jar, e))?
         .read_to_string(&mut text)
         .map_err(|e| io_err(jar, e))?;
+    // Manifest lines longer than 72 bytes continue on lines starting with a space.
+    let text = text.replace("\r\n", "\n").replace("\n ", "");
     text.lines()
         .find_map(|l| l.strip_prefix("Main-Class:"))
         .map(|c| c.trim().to_owned())

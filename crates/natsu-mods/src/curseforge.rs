@@ -199,15 +199,12 @@ impl CurseForge {
     /// Like `get`, keeping the `pagination` block of list endpoints.
     pub(crate) async fn get_page<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<Page<T>> {
         let url = format!("{}{path}", self.base);
-        let res = self
-            .dl
-            .client()
-            .get(&url)
-            .header("x-api-key", &self.key)
-            .header("Accept", "application/json")
-            .send()
-            .await
-            .map_err(api_err)?;
+        let res = natsu_download::send_retrying(
+            self.dl.client().get(&url).header("x-api-key", &self.key).header("Accept", "application/json"),
+            false,
+        )
+        .await
+        .map_err(api_err)?;
         let status = res.status();
         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
             return Err(Error::Invalid(format!(
@@ -224,15 +221,17 @@ impl CurseForge {
 
     pub(crate) async fn post<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T> {
         let url = format!("{}{path}", self.base);
-        let res = self
-            .dl
-            .client()
-            .post(&url)
-            .header("x-api-key", &self.key)
-            .header("Accept", "application/json")
-            .json(body)
-            .send()
-            .await
+        // Lookups only (mods, files, fingerprints): safe to send again.
+        let res = natsu_download::send_retrying(
+            self.dl
+                .client()
+                .post(&url)
+                .header("x-api-key", &self.key)
+                .header("Accept", "application/json")
+                .json(body),
+            true,
+        )
+        .await
             .map_err(api_err)?;
         let status = res.status();
         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
@@ -571,8 +570,10 @@ async fn fill(
         match found.get(&mf.file_id).filter(|f| safe_file_name(&f.file_name)) {
             Some(f) => {
                 let folder = folders.get(&mf.project_id).copied().unwrap_or("mods");
+                // Optional files arrive disabled, as in the CurseForge app.
+                let name = if mf.required { f.file_name.clone() } else { format!("{}.disabled", f.file_name) };
                 items.push(
-                    DownloadItem::new(f.url(), game_dir.join(folder).join(&f.file_name))
+                    DownloadItem::new(f.url(), game_dir.join(folder).join(name))
                         .sha1(f.sha1().map(str::to_owned))
                         .size((f.file_length > 0).then_some(f.file_length)),
                 );

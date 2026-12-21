@@ -112,6 +112,10 @@ pub async fn repair_mrpack(
     };
     let wanted: Vec<&mrpack::PackFile> =
         index.files.iter().filter(|f| f.env.as_ref().is_none_or(|e| e.client != "unsupported")).collect();
+    // As the import: a file with no HTTPS link cannot be restored.
+    if let Some(f) = wanted.iter().find(|f| !f.downloads.iter().any(|u| u.starts_with("https://"))) {
+        return Err(Error::Invalid(format!("{} has no HTTPS download", f.path)));
+    }
     let mut report = RepairReport::default();
     let files: Vec<(String, String)> = wanted.iter().map(|f| (f.path.clone(), f.hashes.sha1.clone())).collect();
     let todo = plan(inst, &files, &mut report);
@@ -176,9 +180,11 @@ pub async fn repair_curseforge(
     };
     let ids: Vec<u64> = manifest.files.iter().map(|f| f.file_id).collect();
     let found = cf.files(&ids).await?;
+    // Optional files are the user's choice: not brought back.
     let described: Vec<(u64, &curseforge::CfFile)> = manifest
         .files
         .iter()
+        .filter(|mf| mf.required)
         .filter_map(|mf| {
             let f = found.iter().find(|f| f.id == mf.file_id)?;
             curseforge::safe_file_name(&f.file_name).then_some((mf.project_id, f))

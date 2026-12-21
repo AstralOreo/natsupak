@@ -558,8 +558,8 @@ impl Gitea {
     /// Sends, turning error statuses into a readable message (`None` on 404).
     async fn send(&self, req: reqwest::RequestBuilder, path: &str) -> Result<Option<reqwest::Response>> {
         let url = format!("{}/api/v1{path}", self.base);
-        let res = req
-            .send()
+        // Reads are retried on rate limits and server errors; uploads are not.
+        let res = natsu_download::send_retrying(req, false)
             .await
             .map_err(|source| natsu_download::Error::Http { url: url.clone(), source })?;
         let status = res.status();
@@ -955,21 +955,27 @@ impl Gitea {
             #[serde(default)]
             topics: Vec<String>,
         }
-        let mut topics: Vec<String> = self
+        let topics: Vec<String> = self
             .get::<Topics>(&format!("/repos/{full}/topics"))
             .await?
             .map(|t| t.topics)
             .unwrap_or_default();
-        let wanted = std::iter::once(self.topic.clone())
+        let wanted: Vec<String> = std::iter::once(self.topic.clone())
             .chain(type_topic(p.kind).map(str::to_owned))
             .chain(p.loaders.iter().filter_map(|l| topic_of(l)))
-            .chain(p.game_versions.iter().filter_map(|v| topic_of(v)));
-        for t in wanted {
-            if !topics.contains(&t) {
-                topics.push(t);
+            .chain(p.game_versions.iter().filter_map(|v| topic_of(v)))
+            .collect();
+        // Gitea allows 25 topics: this upload's come first (the marker
+        // above all, or the launcher no longer finds the repo), then the
+        // repo's older ones while room is left.
+        let mut merged: Vec<String> = Vec::new();
+        for t in wanted.into_iter().chain(topics) {
+            if !merged.contains(&t) {
+                merged.push(t);
             }
         }
-        topics.truncate(25);
+        merged.truncate(25);
+        let topics = merged;
         let path = format!("/repos/{full}/topics");
         self.send(self.request(Method::PUT, &path).json(&serde_json::json!({ "topics": topics })), &path)
             .await?;

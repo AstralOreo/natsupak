@@ -60,6 +60,7 @@ export interface Toast {
 }
 
 const MAX_LOG_ENTRIES = 5000;
+let logSeq = 0;
 const MAX_HISTORY = 50;
 
 function sameRoute(a: Route, b: Route): boolean {
@@ -359,6 +360,7 @@ class AppStore {
 
     await listen<GameLogEvent>("game:log", ({ payload }) => {
       const prev = this.logs[payload.instance_id] ?? [];
+      for (const e of payload.entries) e.seq = ++logSeq;
       let next = prev.concat(payload.entries);
       if (next.length > MAX_LOG_ENTRIES) next = next.slice(next.length - MAX_LOG_ENTRIES);
       this.logs = { ...this.logs, [payload.instance_id]: next };

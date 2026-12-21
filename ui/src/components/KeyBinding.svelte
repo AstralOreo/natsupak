@@ -27,11 +27,23 @@
     listening = false;
   }
 
+  /** The click that follows a captured mouse button must not start listening again. */
+  let captured = false;
+
   function onmouse(e: MouseEvent) {
     if (!listening) return;
     e.preventDefault();
     value = mouseKey(e.button);
     listening = false;
+    captured = true;
+  }
+
+  function onclick() {
+    if (captured) {
+      captured = false;
+      return;
+    }
+    listening = true;
   }
 </script>
 
@@ -43,7 +55,8 @@
     class:listening
     {disabled}
     aria-label={label}
-    onclick={() => (listening = true)}
+    data-listening={listening || undefined}
+    {onclick}
     onblur={() => (listening = false)}
     onkeydown={onkey}
     onmousedown={onmouse}

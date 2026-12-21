@@ -134,12 +134,17 @@
     for (const v of shownVersions.slice(0, 10)) {
       if (v.changelog != null || asked.has(v.id)) continue;
       asked.add(v.id);
+      // Matched by version id, so a reply for a page left meanwhile changes nothing.
+      const put = (changelog: string) =>
+        (versions = (versions ?? []).map((x) => (x.id === v.id ? { ...x, changelog } : x)));
       api
         .modrinthVersion(v.id)
-        .then((full) => {
-          versions = (versions ?? []).map((x) => (x.id === v.id ? { ...x, changelog: full.changelog ?? "" } : x));
-        })
-        .catch(() => {});
+        .then((full) => put(full.changelog ?? ""))
+        // Not stuck on "Loading…": an empty changelog, asked again on a later visit.
+        .catch(() => {
+          asked.delete(v.id);
+          put("");
+        });
     }
   });
 </script>

@@ -66,7 +66,8 @@
     try {
       app.put(await api.setInstanceIcon(target.id, icon));
     } catch (e) {
-      error = message(e);
+      // The icon picker has no error line of its own.
+      app.error(message(e));
     }
   }
 </script>

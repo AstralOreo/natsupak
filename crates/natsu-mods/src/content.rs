@@ -347,8 +347,16 @@ fn scan_local(target: &Target, lock: &mut Lock) -> Vec<Installed> {
     let mut seen = HashSet::new();
     for (folder, kind) in FOLDERS {
         let Ok(rd) = std::fs::read_dir(target.game_dir.join(folder)) else { continue };
-        for e in rd.filter_map(|e| e.ok()) {
+        let entries: Vec<std::fs::DirEntry> = rd.filter_map(|e| e.ok()).collect();
+        let names: HashSet<String> = entries.iter().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        for e in entries {
             let file = e.file_name().to_string_lossy().into_owned();
+            // `foo.jar` and `foo.jar.disabled` side by side share one entry:
+            // the enabled one counts (else they would overwrite each other's
+            // record and be hashed again on every scan).
+            if file.ends_with(DISABLED) && names.contains(base_name(&file)) {
+                continue;
+            }
             let Ok(meta) = e.metadata() else { continue };
             if !meta.is_file()
                 || file.starts_with('.')
@@ -817,8 +825,12 @@ pub async fn install(
     let mut seen = HashSet::new();
     let mut types: HashMap<String, ProjectType> = HashMap::new();
     while let Some((project, version_id, dependency)) = queue.pop_front() {
-        // Dependencies (always ids) that are already present stay as they are.
-        if dependency && by_project.contains_key(project.as_str()) {
+        // Dependencies (always ids) that are already present stay as they
+        // are; a disabled one is pointed out, since the mod needs it.
+        if dependency && let Some(i) = by_project.get(project.as_str()) {
+            if !i.enabled {
+                report.notes.push(format!("{} is needed but disabled; enable it", base_name(&i.file)));
+            }
             continue;
         }
         // Requests may use slugs; everything below works with ids.
@@ -910,6 +922,15 @@ pub async fn install(
                         return Err(Error::Invalid(format!(
                             "{} is incompatible with {} which is installed. Remove it first.",
                             version.name, i.file
+                        )));
+                    }
+                    // Also against what this install is about to add.
+                    if let Some(pid) = &d.project_id
+                        && let Some((other, _, _)) = plan.iter().find(|(v, _, _)| &v.project_id == pid)
+                    {
+                        return Err(Error::Invalid(format!(
+                            "{} is incompatible with {}, which this install would also add.",
+                            version.name, other.name
                         )));
                     }
                 }

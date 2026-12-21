@@ -110,10 +110,13 @@ pub async fn resolve_version_id(dl: &Downloader, data: &DataDir, id: &str) -> Re
 /// from disk.
 pub async fn load_version(dl: &Downloader, data: &DataDir, id: &str) -> Result<VersionJson> {
     check_id("version", id)?;
-    let path = data.version_json(id);
+    let mut path = data.version_json(id);
     let manifest = fetch_manifest(dl, data).await;
     match manifest.as_ref().ok().and_then(|m| m.get(id)) {
         Some(entry) => {
+            // An alias (`release`, `snapshot`) is stored under the real id.
+            check_id("version", &entry.id)?;
+            path = data.version_json(&entry.id);
             dl.download(DownloadItem::new(&entry.url, &path).sha1(entry.sha1.clone()))
                 .await?
         }

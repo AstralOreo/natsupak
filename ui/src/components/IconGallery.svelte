@@ -72,7 +72,14 @@
   /** A path as typed or pasted: quotes, `file://` links and spaces tidied. */
   function tidy(p: string): string {
     let s = p.trim().replace(/^["']|["']$/g, "");
-    if (s.startsWith("file://")) s = decodeURIComponent(s.slice(7));
+    if (s.startsWith("file://")) {
+      s = s.slice(7);
+      try {
+        s = decodeURIComponent(s);
+      } catch {
+        /* a bare % in the name: keep the text as it is */
+      }
+    }
     return s;
   }
 

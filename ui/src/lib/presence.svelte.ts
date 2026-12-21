@@ -4,7 +4,7 @@
 import { browse, typeLabels } from "./browse.svelte";
 import { loaderLabel } from "./format";
 import { app } from "./store.svelte";
-import type { Instance, Presence, Project } from "./types";
+import { isCurseForge, isGitea, type Instance, type Presence, type Project } from "./types";
 
 class PresenceStore {
   /** The project page on screen (set by Project.svelte). */
@@ -34,6 +34,8 @@ function loaderIcon(inst: Instance): Pick<Presence, "small_image" | "small_text"
     small_text: loaderLabel(inst.config),
   };
 }
+
+const SITE: Record<string, string> = { modrinth: "Modrinth", curseforge: "CurseForge", gitea: "Gitea" };
 
 const SCREENS: Record<string, [string, string]> = {
   instances: ["In the launcher", "Looking at instances"],
@@ -84,19 +86,24 @@ function screenPresence(): Presence | null {
       return { details: `Viewing ${inst.config.name}`, state: gameLine(inst), ...loaderIcon(inst) };
     }
     case "browse":
-      return { details: `Browsing ${typeLabels[browse.type]?.plural ?? "content"}`, state: "On Modrinth" };
+      return {
+        details: `Browsing ${typeLabels[browse.type]?.plural ?? "content"}`,
+        state: `On ${SITE[browse.source] ?? "Modrinth"}`,
+      };
     case "project": {
       const p = presence.project;
-      if (!p) return { details: "Browsing Modrinth" };
+      if (!p) return { details: "Browsing mods" };
       const kind = typeLabels[p.project_type]?.singular ?? "project";
+      const site = isCurseForge(p.id) ? "CurseForge" : isGitea(p.id) ? "Gitea" : "Modrinth";
+      const page = p.web_url ?? (site === "Modrinth" ? `https://modrinth.com/${p.project_type}/${p.slug}` : null);
       return {
         details: `Looking at ${p.title}`,
-        state: `${capitalize(kind)} on Modrinth`,
+        state: `${capitalize(kind)} on ${site}`,
         image: p.icon_url?.startsWith("https://") ? p.icon_url : null,
         image_text: p.title,
         small_image: "logo",
         small_text: "Natsupak",
-        buttons: [["View on Modrinth", `https://modrinth.com/${p.project_type}/${p.slug}`]],
+        buttons: page?.startsWith("https://") ? [[`View on ${site}`, page]] : [],
       };
     }
   }

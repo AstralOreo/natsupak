@@ -199,6 +199,8 @@ export interface LogEntry {
   logger: string | null;
   text: string;
   stream: "stdout" | "stderr";
+  /** Numbered by the launcher as lines arrive (stable list key, counts new lines). */
+  seq?: number;
 }
 
 export interface TaskProgress {

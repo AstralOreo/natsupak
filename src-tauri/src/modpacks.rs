@@ -180,6 +180,8 @@ pub async fn pack_fetch_manual(
     );
     let emit_app = app.clone();
     let instance_id = id.clone();
+    // The app's catalog: its downloader and every configured site.
+    let cat = state.catalog().await;
     run_task(&app, &state, id, title, "manual", move |progress| async move {
         let dir = download_dir();
         let total = files.len();
@@ -219,7 +221,7 @@ pub async fn pack_fetch_manual(
                         let key = (path.clone(), meta.len(), meta.modified().unwrap_or(std::time::UNIX_EPOCH));
                         let sha = match hashed.get(&key) {
                             Some(s) => s.clone(),
-                            None => match natsu_download::sha1_file(&path) {
+                            None => match hash_off_thread(&path).await {
                                 Ok(s) => {
                                     hashed.insert(key, s.clone());
                                     s
@@ -258,10 +260,19 @@ pub async fn pack_fetch_manual(
             done_files: placed.len(),
             ..Default::default()
         });
-        let _ = content::scan(&natsu_mods::Catalog::from(Modrinth::new(natsu_download::Downloader::new(4)?)), &target).await;
+        let _ = content::scan(&cat, &target).await;
         Ok(placed)
     })
     .await
+}
+
+/// SHA-1 of a file, on a blocking thread: a big jar must not hold up the
+/// async runtime.
+async fn hash_off_thread(path: &std::path::Path) -> natsu_download::Result<String> {
+    let p = path.to_owned();
+    tokio::task::spawn_blocking(move || natsu_download::sha1_file(&p))
+        .await
+        .unwrap_or_else(|e| Err(natsu_download::Error::io(path, std::io::Error::other(e.to_string()))))
 }
 
 /// Fetches the icons and sides of the instance's content again (and asks

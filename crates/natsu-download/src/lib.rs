@@ -429,6 +429,39 @@ impl Downloader {
     }
 }
 
+/// Sends an API request, trying twice more after a rate limit (429), a
+/// server error or a dropped connection. Only GET/HEAD requests are
+/// repeated unless `repeatable` says the request is safe to send again
+/// (e.g. a POST that only looks things up). Error statuses are returned as
+/// responses for the caller to read.
+pub async fn send_retrying(req: reqwest::RequestBuilder, repeatable: bool) -> reqwest::Result<reqwest::Response> {
+    let again = repeatable
+        || req
+            .try_clone()
+            .and_then(|r| r.build().ok())
+            .is_some_and(|r| matches!(*r.method(), reqwest::Method::GET | reqwest::Method::HEAD));
+    let mut attempt = 0;
+    loop {
+        let retry = if again && attempt < 2 { req.try_clone() } else { None };
+        let Some(next) = retry else { return req.send().await };
+        attempt += 1;
+        match next.send().await {
+            Ok(r) if r.status().as_u16() == 429 || r.status().is_server_error() => {
+                // Honour a short Retry-After; otherwise back off a little.
+                let wait = r
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
+                    .map(|s| Duration::from_secs(s.min(10)))
+                    .unwrap_or_else(|| backoff(attempt));
+                tokio::time::sleep(wait).await;
+            }
+            Err(e) if http_retryable(&e) => tokio::time::sleep(backoff(attempt)).await,
+            other => return other,
+        }
+    }
+}
+
 fn backoff(attempt: u32) -> Duration {
     Duration::from_millis(500 * u64::from(attempt))
 }

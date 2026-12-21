@@ -61,7 +61,7 @@ export function installNativeFeel() {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "Tab") return;
+      if (e.key !== "Tab" || bindingKey(e)) return;
       if (tabAllowed(e.target)) {
         tabbed = true;
         setTimeout(() => (tabbed = false), 100);
@@ -77,6 +77,7 @@ export function installNativeFeel() {
   window.addEventListener(
     "keydown",
     (e) => {
+      if (bindingKey(e)) return; // a key binding field records it (F3, Ctrl+F…)
       if (browserShortcut(e)) {
         e.preventDefault();
         e.stopPropagation();
@@ -99,4 +100,10 @@ export function installNativeFeel() {
     if (!(t instanceof HTMLElement && t.closest('[draggable="true"]'))) e.preventDefault();
   });
   window.addEventListener("wheel", (e) => e.ctrlKey && e.preventDefault(), { passive: false });
+}
+
+/** A key binding field waiting for a key: it handles every key itself. */
+function bindingKey(e: KeyboardEvent): boolean {
+  const t = e.target;
+  return t instanceof HTMLElement && t.dataset.listening !== undefined;
 }

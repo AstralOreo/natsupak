@@ -383,12 +383,8 @@ impl Modrinth {
     }
 
     async fn post<T: DeserializeOwned>(&self, url: &str, body: &serde_json::Value) -> Result<T> {
-        let res = self
-            .dl
-            .client()
-            .post(url)
-            .json(body)
-            .send()
+        // Hash and id lookups: safe to send again.
+        let res = natsu_download::send_retrying(self.dl.client().post(url).json(body), true)
             .await
             .and_then(|r| r.error_for_status())
             .map_err(|source| natsu_download::Error::Http {

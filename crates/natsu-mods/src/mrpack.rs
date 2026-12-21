@@ -159,10 +159,14 @@ pub fn read_index(pack: &Path) -> Result<Index> {
     let mut entry = zip.by_name(INDEX).map_err(|e| zip_err(pack, e))?;
     let mut bytes = Vec::new();
     entry.read_to_end(&mut bytes).map_err(|e| io(pack, e))?;
-    let index: Index = serde_json::from_slice(&bytes).map_err(|source| Error::Json {
+    let mut index: Index = serde_json::from_slice(&bytes).map_err(|source| Error::Json {
         path: pack.join(INDEX),
         source,
     })?;
+    // Hashes are compared and used as cache names in lower case.
+    for f in &mut index.files {
+        f.hashes.sha1.make_ascii_lowercase();
+    }
     index.validate()?;
     Ok(index)
 }

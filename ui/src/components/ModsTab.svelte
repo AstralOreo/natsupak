@@ -383,6 +383,15 @@
         }
       }
       sel.retain(new Set(list.mods.map((m) => m.file)), renamed);
+      // Update badges follow the renamed files (`x.jar` ⇄ `x.jar.disabled`).
+      if (renamed.size > 0) {
+        updates = Object.fromEntries(
+          Object.entries(updates).map(([f, u]) => {
+            const to = renamed.get(f);
+            return to ? [to, { ...u, file: to }] : [f, u];
+          }),
+        );
+      }
     }
     pending = new Set([...pending].filter((f) => !files.includes(f)));
     loadTracked();

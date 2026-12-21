@@ -70,17 +70,26 @@
     exporting = false;
     tree = {};
     expanded = new Set();
+    let stale = false;
     api
       .systemInfo()
-      .then((s) => (ramMax = Math.max(s.memory_mb || 16384, ram)))
+      .then((s) => {
+        if (!stale) ramMax = Math.max(s.memory_mb || 16384, ram);
+      })
       .catch(() => {});
     api
       .packExportEntries(instance.id)
       .then((entries) => {
+        if (stale) return;
         tree = { "": entries };
         applyPreset("recommended");
       })
-      .catch((e) => (formError = message(e)));
+      .catch((e) => {
+        if (!stale) formError = message(e);
+      });
+    return () => {
+      stale = true;
+    };
   });
 
   function applyPreset(p: string) {

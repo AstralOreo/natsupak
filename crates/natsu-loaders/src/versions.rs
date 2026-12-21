@@ -179,13 +179,28 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
     fn nums(s: &str) -> Vec<u64> {
         s.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
     }
+    /// alpha < beta < pre < rc; other tags sort with their numbers only.
+    fn stage(s: &str) -> u8 {
+        let l = s.to_ascii_lowercase();
+        if l.starts_with("alpha") {
+            0
+        } else if l.starts_with("beta") {
+            1
+        } else if l.starts_with("pre") {
+            2
+        } else if l.starts_with("rc") {
+            3
+        } else {
+            4
+        }
+    }
     let (ca, pa) = split(a);
     let (cb, pb) = split(b);
     ca.cmp(&cb).then_with(|| match (pa, pb) {
         (None, None) => Ordering::Equal,
         (None, Some(_)) => Ordering::Greater,
         (Some(_), None) => Ordering::Less,
-        (Some(x), Some(y)) => nums(x).cmp(&nums(y)).then_with(|| x.cmp(y)),
+        (Some(x), Some(y)) => stage(x).cmp(&stage(y)).then_with(|| nums(x).cmp(&nums(y))).then_with(|| x.cmp(y)),
     })
 }
 
@@ -210,6 +225,8 @@ mod tests {
         assert_eq!(compare_versions("0.20.0", "0.20.0-beta.9"), Ordering::Greater);
         assert_eq!(compare_versions("0.20.0-beta.10", "0.20.0-beta.9"), Ordering::Greater);
         assert_eq!(compare_versions("21.1.100", "21.1.99"), Ordering::Greater);
+        assert_eq!(compare_versions("1.0.0-beta.2", "1.0.0-alpha.10"), Ordering::Greater);
+        assert_eq!(compare_versions("1.0.0-rc.1", "1.0.0-beta.9"), Ordering::Greater);
         assert_eq!(short("1.7.10-10.13.4.1614-1.7.10", "1.7.10"), "10.13.4.1614");
     }
 }

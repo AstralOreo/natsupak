@@ -35,6 +35,8 @@
     name = "";
     group = "";
     icon = null;
+    loader = null;
+    snapshots = false;
     formError = null;
     creating = false;
     if (!versions) {

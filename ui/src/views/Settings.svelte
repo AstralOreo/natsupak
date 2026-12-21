@@ -165,6 +165,8 @@
       app.tasks = [];
       app.logs = {};
       await app.reload();
+      // The default game options live in the data folder too.
+      api.getGameOptions().then(loadOptions).catch(() => {});
       app.info("Data folder changed. Instances from the new folder are shown.");
     } catch (e) {
       app.error(message(e));

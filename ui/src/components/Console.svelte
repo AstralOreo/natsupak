@@ -49,16 +49,18 @@
     if (follow) stick();
   });
 
-  /** Lines received since following paused (shown on the button). */
+  /** Lines received since following paused (shown on the button); counted by
+   * sequence number, so it keeps counting once old lines are dropped. */
+  const lastSeq = () => entries[entries.length - 1]?.seq ?? 0;
   let pausedAt = $state(0);
-  let unseen = $derived(follow ? 0 : Math.max(0, entries.length - pausedAt));
+  let unseen = $derived(follow ? 0 : Math.max(0, lastSeq() - pausedAt));
 
   function onscroll() {
     if (!scroller) return;
     if (Math.abs(scroller.scrollTop - autoTop) < 2) return;
     autoTop = -1;
     const bottom = atBottom(scroller);
-    if (follow && !bottom) pausedAt = entries.length;
+    if (follow && !bottom) pausedAt = lastSeq();
     follow = bottom;
   }
 
@@ -126,7 +128,7 @@
         {inst.state === "idle" ? "Press Play to start the game. Its output shows up here." : "Waiting for output…"}
       </p>
     {:else}
-      {#each shown as e, i (i)}
+      {#each shown as e, i (e.seq ?? -i - 1)}
         <div class="line {e.level}" class:launcher={e.logger === "launcher"}>
           <span class="time num">{clock(e.timestamp)}</span>
           <span class="text">{e.text}</span>

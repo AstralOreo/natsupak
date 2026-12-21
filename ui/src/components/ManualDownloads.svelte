@@ -40,7 +40,9 @@
       .catch((e) => {
         if (!stopped && message(e) !== "Cancelled") error = message(e);
       })
-      .finally(() => (watching = false));
+      .finally(() => {
+        if (!stopped) watching = false;
+      });
     return () => {
       stopped = true;
       un.then((f) => f());
