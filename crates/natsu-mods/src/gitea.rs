@@ -641,8 +641,13 @@ impl Gitea {
 
     /// Every repo with the topic, with its releases (cached briefly).
     async fn entries(&self) -> Result<Arc<Vec<Entry>>> {
-        let key = format!("{}|{}|{}", self.base, self.topic, self.token.is_some());
-        if let Some((at, e)) = CACHE.lock().unwrap().get(&key)
+        // Per token (hashed): another token may see other private repos.
+        let who = self.token.as_deref().map(|t| {
+            use sha2::Digest;
+            format!("{:x}", sha2::Sha256::digest(t.as_bytes()))
+        });
+        let key = format!("{}|{}|{}", self.base, self.topic, who.unwrap_or_default());
+        if let Some((at, e)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(&key)
             && at.elapsed() < CACHE_TTL
         {
             return Ok(e.clone());
@@ -673,13 +678,13 @@ impl Gitea {
             .into_iter()
             .collect::<Result<_>>()?;
         let entries = Arc::new(entries);
-        CACHE.lock().unwrap().insert(key, (Instant::now(), entries.clone()));
+        CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (Instant::now(), entries.clone()));
         Ok(entries)
     }
 
     /// Forgets the cached catalog (after an upload).
     pub fn invalidate(&self) {
-        CACHE.lock().unwrap().retain(|k, _| !k.starts_with(&format!("{}|", self.base)));
+        CACHE.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| !k.starts_with(&format!("{}|", self.base)));
     }
 
     fn hit(&self, e: &Entry) -> SearchHit {

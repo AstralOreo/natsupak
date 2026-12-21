@@ -105,7 +105,7 @@ pub async fn update_instance(
     config: InstanceConfig,
 ) -> CmdResult<InstanceDto> {
     let data = state.data()?;
-    let mut inst = Instance::load(&data, &id)?;
+    let inst = Instance::load(&data, &id)?;
     if config.name.trim().is_empty() {
         return err("The name cannot be empty");
     }
@@ -138,6 +138,9 @@ pub async fn update_instance(
     {
         return err("Minimum memory cannot exceed maximum memory");
     }
+    // Read again: playtime, icon or source may have been saved while the
+    // checks above waited on the network.
+    let mut inst = Instance::load(&data, &id)?;
     let keep = inst.config.clone();
     inst.config = InstanceConfig {
         name: config.name.trim().to_owned(),
@@ -155,9 +158,7 @@ pub async fn update_instance(
 
 #[tauri::command]
 pub fn delete_instance(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    if state.run_state(&id) != RunState::Idle {
-        return err("Stop the instance before deleting it");
-    }
+    let _busy = state.reserve(&id, "deleting it")?;
     let inst = Instance::load(&state.data()?, &id)?;
     std::fs::remove_dir_all(&inst.dir)?;
     Ok(())
@@ -200,9 +201,7 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// Copies the instance (worlds, mods, settings) under a new name.
 #[tauri::command]
 pub async fn clone_instance(state: State<'_, AppState>, id: String, name: String) -> CmdResult<InstanceDto> {
-    if state.run_state(&id) != RunState::Idle {
-        return err("Stop the instance before cloning it");
-    }
+    let _busy = state.reserve(&id, "cloning it")?;
     let data = state.data()?;
     let src = Instance::load(&data, &id)?;
     let name = name.trim().to_owned();

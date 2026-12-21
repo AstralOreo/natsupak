@@ -166,7 +166,7 @@ mod imp {
         if let Some(dir) = p.parent() {
             std::fs::create_dir_all(dir).map_err(fail)?;
         }
-        let tmp = p.with_extension("tmp");
+        let tmp = p.with_extension(format!("{}.tmp", crate::store::unique()));
         std::fs::write(&tmp, enc).map_err(fail)?;
         std::fs::rename(&tmp, &p).map_err(fail)
     }

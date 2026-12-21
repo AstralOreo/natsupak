@@ -29,10 +29,10 @@ pub fn set_game_defaults(state: State<'_, AppState>, game: GameDefaults) -> CmdR
     game.gpu = clean(game.gpu);
     game.java.path = game.java.path.filter(|p| !p.as_os_str().is_empty());
     game.java.extra_args.retain(|a| !a.trim().is_empty());
-    let mut cfg = state.config.write().unwrap();
-    cfg.game = game;
-    cfg.save()?;
-    Ok(cfg.game.clone())
+    Ok(state.update_config(|cfg| {
+        cfg.game = game;
+        cfg.game.clone()
+    })?)
 }
 
 #[derive(Serialize)]

@@ -41,13 +41,29 @@ pub async fn complete_login(state: State<'_, AppState>) -> CmdResult<AccountInfo
     };
     let auth = state.auth()?;
     let task = tokio::spawn(async move { auth.complete_login(&code).await });
-    *state.login_task.lock().unwrap() = Some(task.abort_handle());
+    let mine = start_login_task(&state, &task);
     let result = task.await;
-    state.login_task.lock().unwrap().take();
+    end_login_task(&state, mine);
     match result {
         Ok(r) => Ok(r?),
         Err(e) if e.is_cancelled() => err("Sign-in cancelled"),
         Err(e) => err(e.to_string()),
+    }
+}
+
+/// Records a sign-in task, stopping any earlier one (only one sign-in runs).
+fn start_login_task<T>(state: &AppState, task: &tokio::task::JoinHandle<T>) -> tokio::task::Id {
+    if let Some(old) = state.login_task.lock().unwrap().replace(task.abort_handle()) {
+        old.abort();
+    }
+    task.id()
+}
+
+/// Forgets the sign-in task, unless a newer one has replaced it.
+fn end_login_task(state: &AppState, id: tokio::task::Id) {
+    let mut slot = state.login_task.lock().unwrap();
+    if slot.as_ref().is_some_and(|h| h.id() == id) {
+        slot.take();
     }
 }
 
@@ -59,9 +75,9 @@ pub async fn login_browser(app: tauri::AppHandle, state: State<'_, AppState>) ->
     let login = auth.begin_browser_login().await?;
     crate::desktop::open(&app, &login.url)?;
     let task = tokio::spawn(async move { auth.complete_browser_login(login).await });
-    *state.login_task.lock().unwrap() = Some(task.abort_handle());
+    let mine = start_login_task(&state, &task);
     let result = task.await;
-    state.login_task.lock().unwrap().take();
+    end_login_task(&state, mine);
     match result {
         Ok(r) => Ok(r?),
         Err(e) if e.is_cancelled() => err("Sign-in cancelled"),

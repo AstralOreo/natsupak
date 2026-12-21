@@ -493,7 +493,8 @@ async fn watch_adopted(app: AppHandle, inst: Instance, rec: RunRecord, record: P
             }
             r = async { kill_rx.as_mut().unwrap().await }, if kill_rx.is_some() => {
                 kill_rx = None;
-                if r.is_ok() {
+                // `alive` also checks the start time, so a reused pid is left alone.
+                if r.is_ok() && rec.alive() {
                     kill_pid(rec.pid).await;
                 }
             }
@@ -624,7 +625,7 @@ pub fn stop_instance(state: State<'_, AppState>, id: String) -> CmdResult<()> {
             }
             Ok(())
         }
-        None => err("The instance is not running"),
+        Some(GameSlot::Busy) | None => err("The instance is not running"),
     }
 }
 

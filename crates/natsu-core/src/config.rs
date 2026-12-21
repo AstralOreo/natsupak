@@ -174,14 +174,25 @@ impl Config {
             path: path.clone(),
             message: e.to_string(),
         })?;
-        fs::write(&path, text).at(&path)?;
-        // The config can hold the CurseForge API key, so keep it owner-only.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        // Written next to it and renamed over it, so a crash never leaves a
+        // half-written file. The config can hold the CurseForge API key, so
+        // the file is owner-only from the start.
+        let tmp = path.with_extension(format!("toml.{}.tmp", std::process::id()));
+        let write = || -> std::io::Result<()> {
+            use std::io::Write;
+            let mut o = fs::OpenOptions::new();
+            o.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            let mut f = o.open(&tmp)?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()
+        };
+        if let Err(e) = write() {
+            let _ = fs::remove_file(&tmp);
+            return Err(Error::Io { path: tmp, source: e });
         }
-        Ok(())
+        fs::rename(&tmp, &path).at(&path)
     }
 }
 

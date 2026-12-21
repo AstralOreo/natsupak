@@ -43,9 +43,7 @@ fn dto(state: &AppState) -> CmdResult<ConfigDto> {
 #[tauri::command]
 pub fn set_check_updates(state: State<'_, AppState>, enabled: bool) -> CmdResult<ConfigDto> {
     {
-        let mut cfg = state.config.write().unwrap();
-        cfg.check_updates = enabled;
-        cfg.save()?;
+        state.update_config(|cfg| cfg.check_updates = enabled)?;
     }
     dto(&state)
 }
@@ -88,9 +86,7 @@ pub fn set_data_dir(app: AppHandle, state: State<'_, AppState>, path: String) ->
     }
     std::fs::create_dir_all(&path).map_err(|e| format!("Cannot create {}: {e}", path.display()))?;
     {
-        let mut cfg = state.config.write().unwrap();
-        cfg.data_dir = Some(path.clone());
-        cfg.save()?;
+        state.update_config(|cfg| cfg.data_dir = Some(path.clone()))?;
     }
     app.asset_protocol_scope().allow_directory(&path, true)?;
     dto(&state)
@@ -106,13 +102,13 @@ pub fn save_settings(
     let clean = |s: Option<String>| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let concurrency = download_concurrency.clamp(1, 64);
     let changed_concurrency = {
-        let mut cfg = state.config.write().unwrap();
-        let changed = cfg.download_concurrency != concurrency;
-        cfg.azure_client_id = clean(azure_client_id);
-        cfg.download_concurrency = concurrency;
-        cfg.dev_offline_account = clean(dev_offline_account);
-        cfg.save()?;
-        changed
+        state.update_config(|cfg| {
+            let changed = cfg.download_concurrency != concurrency;
+            cfg.azure_client_id = clean(azure_client_id);
+            cfg.download_concurrency = concurrency;
+            cfg.dev_offline_account = clean(dev_offline_account);
+            changed
+        })?
     };
     if changed_concurrency {
         state.set_downloader(Downloader::new(concurrency)?);

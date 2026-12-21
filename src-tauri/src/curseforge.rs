@@ -28,9 +28,7 @@ pub fn curseforge_status(state: State<'_, AppState>) -> CurseForgeStatus {
 pub fn curseforge_save(state: State<'_, AppState>, key: String) -> CmdResult<CurseForgeStatus> {
     let key = key.trim();
     {
-        let mut cfg = state.config.write().unwrap();
-        cfg.curseforge_api_key = (!key.is_empty()).then(|| key.to_owned());
-        cfg.save()?;
+        state.update_config(|cfg| cfg.curseforge_api_key = (!key.is_empty()).then(|| key.to_owned()))?;
     }
     Ok(status(&state))
 }

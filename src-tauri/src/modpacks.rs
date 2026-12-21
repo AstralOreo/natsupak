@@ -19,7 +19,7 @@ use tauri::{AppHandle, State};
 
 use crate::{
     modrinth::run_task,
-    state::{AppState, CmdResult, RunState, err},
+    state::{AppState, CmdResult, err},
 };
 
 /// Creates an instance from a pack file. Downloads show up in Downloads.
@@ -286,9 +286,7 @@ pub async fn pack_repair(
     id: String,
     path: Option<PathBuf>,
 ) -> CmdResult<RepairReport> {
-    if state.run_state(&id) != RunState::Idle {
-        return err("Stop the instance before repairing it");
-    }
+    let _busy = state.reserve(&id, "repairing it")?;
     let data = state.data()?;
     let inst = Instance::load(&data, &id)?;
     let Some(source) = inst.config.source.clone() else {

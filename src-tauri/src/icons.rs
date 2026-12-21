@@ -121,6 +121,10 @@ fn square_icon(src: &Path) -> CmdResult<image::DynamicImage> {
         .map_err(|e| format!("Cannot read {}: {e}", src.display()))?
         .decode()
         .map_err(|e| format!("Cannot read {}: {e}", src.display()))?;
+    square_of(img)
+}
+
+fn square_of(img: image::DynamicImage) -> CmdResult<image::DynamicImage> {
     let side = img.width().min(img.height());
     if side == 0 {
         return err("That image is empty");
@@ -147,7 +151,9 @@ fn encode_square_png(src: &Path, dest: &Path) -> CmdResult<()> {
 fn store_png(data: &DataDir, src: &Path, fallback_slug: &str) -> CmdResult<String> {
     let dir = data.icons();
     std::fs::create_dir_all(&dir)?;
-    let tmp = dir.join(format!(".import-{}.png", std::process::id()));
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".import-{}-{n}.png", std::process::id()));
     encode_square_png(src, &tmp)?;
     let hash = natsu_download::sha1_file(&tmp).map_err(|e| CmdError(e.to_string()))?;
     let stem = src.file_stem().map(|s| slugify(&s.to_string_lossy())).unwrap_or_default();
@@ -172,12 +178,15 @@ fn store_png(data: &DataDir, src: &Path, fallback_slug: &str) -> CmdResult<Strin
 /// Gives `inst` the icon in `bytes` (any image format), straight from a
 /// modpack's own metadata. This never touches the icons library: it is not
 /// something the user picked, so it must not show up there to pick again.
-pub(crate) fn set_icon_from_bytes(_data: &DataDir, inst: &mut Instance, bytes: &[u8], stem: &str) -> CmdResult<()> {
-    let tmp = std::env::temp_dir().join(format!("natsu-{}-{}.img", std::process::id(), slugify(stem)));
-    std::fs::write(&tmp, bytes)?;
-    let res = encode_square_png(&tmp, &inst.icon_file());
-    let _ = std::fs::remove_file(&tmp);
-    res
+pub(crate) fn set_icon_from_bytes(_data: &DataDir, inst: &mut Instance, bytes: &[u8], _stem: &str) -> CmdResult<()> {
+    let img = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| CmdError(format!("Cannot read the pack icon: {e}")))?
+        .decode()
+        .map_err(|e| CmdError(format!("Cannot read the pack icon: {e}")))?;
+    square_of(img)?
+        .save_with_format(inst.icon_file(), image::ImageFormat::Png)
+        .map_err(|e| CmdError(format!("Cannot save icon: {e}")))
 }
 
 #[tauri::command]

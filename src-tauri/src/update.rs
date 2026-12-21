@@ -205,6 +205,18 @@ async fn fetch_verified(
     target: PathBuf,
     progress: Option<ProgressFn>,
 ) -> natsu_core::Result<()> {
+    /// Removes the partial file unless the update got to the end (also
+    /// when the task is cancelled mid-download).
+    struct Cleanup<'a>(&'a Path, bool);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            if !self.1 {
+                let _ = std::fs::remove_file(self.0);
+                let _ = std::fs::remove_file(self.0.with_extension("part.part"));
+            }
+        }
+    }
+    let mut cleanup = Cleanup(&part, false);
     let _ = std::fs::remove_file(&part);
     let item = DownloadItem::new(asset.browser_download_url, &part).size(Some(asset.size));
     dl.download_all(vec![item], progress).await?;
@@ -224,6 +236,7 @@ async fn fetch_verified(
     }
     // On Linux a running AppImage can be replaced: it keeps the old file open.
     std::fs::rename(&part, &target).map_err(at)?;
+    cleanup.1 = true;
     Ok(())
 }
 
@@ -253,6 +266,18 @@ pub async fn check_update(state: State<'_, AppState>) -> CmdResult<UpdateInfo> {
 /// with `restart_to_update` afterwards.
 #[tauri::command]
 pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    // One update download at a time.
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    struct Running;
+    impl Drop for Running {
+        fn drop(&mut self) {
+            RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err(CmdError("The update is already downloading.".into()));
+    }
+    let _running = Running;
     let r = latest(&state).await?;
     if !newer(&r.tag_name, CURRENT) {
         return Err(CmdError("Natsupak is already up to date.".into()));

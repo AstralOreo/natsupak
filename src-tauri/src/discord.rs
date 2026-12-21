@@ -257,11 +257,11 @@ pub fn set_discord(
     app_id: Option<String>,
 ) -> CmdResult<crate::settings::ConfigDto> {
     let id = {
-        let mut cfg = state.config.write().unwrap();
-        cfg.discord_presence = enabled;
-        cfg.discord_app_id = app_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-        cfg.save()?;
-        effective_app_id(&cfg)
+        state.update_config(|cfg| {
+            cfg.discord_presence = enabled;
+            cfg.discord_app_id = app_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+            effective_app_id(cfg)
+        })?
     };
     state.discord.set_app_id(id);
     crate::settings::get_config(state)

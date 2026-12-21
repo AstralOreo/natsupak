@@ -535,7 +535,7 @@ pub async fn scan(mr: &Catalog, target: &Target) -> Result<Vec<Installed>> {
 /// project and version (so updates and the project page work) and the
 /// project's logo. Offline nothing is recorded.
 pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, items: &mut [Installed]) -> Result<()> {
-    let mut lock = Lock::load(&target.instance_dir);
+    let lock = Lock::load(&target.instance_dir);
     let todo: Vec<(String, PathBuf)> = items
         .iter()
         .map(|i| (format!("{}/{}", i.folder, base_name(&i.file)), target.game_dir.join(i.folder).join(&i.file)))
@@ -583,6 +583,8 @@ pub async fn fill_curseforge_icons(cf: &crate::CurseForge, target: &Target, item
             .map(|fs| fs.into_iter().map(|f| (f.id, f.file_name)).collect())
             .unwrap_or_default()
     };
+    // Read again: an install or removal may have saved while CurseForge answered.
+    let mut lock = Lock::load(&target.instance_dir);
     for (key, print) in prints {
         let Some(l) = lock.files.get_mut(&key) else { continue };
         l.cf_checked = true;

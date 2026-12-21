@@ -47,8 +47,6 @@ pub async fn get_theme(state: State<'_, AppState>, theme: State<'_, ThemeState>)
 
 #[tauri::command]
 pub fn set_theme_mode(state: State<'_, AppState>, mode: ThemeMode) -> CmdResult<()> {
-    let mut cfg = state.config.write().unwrap();
-    cfg.theme = mode;
-    cfg.save()?;
+    state.update_config(|cfg| cfg.theme = mode)?;
     Ok(())
 }

@@ -60,7 +60,7 @@ impl AccountsFile {
             fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
         }
         let text = serde_json::to_vec_pretty(self).expect("accounts serialize");
-        let tmp = path.with_extension("json.tmp");
+        let tmp = path.with_extension(format!("json.{}.tmp", unique()));
         fs::write(&tmp, text).map_err(|e| io_err(&tmp, e))?;
         fs::rename(&tmp, path).map_err(|e| io_err(path, e))
     }
@@ -187,6 +187,13 @@ impl SecretStore for MemoryStore {
         self.0.lock().unwrap().remove(uuid);
         Ok(())
     }
+}
+
+/// A temp-file suffix no other save (in this or another process) uses.
+pub(crate) fn unique() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
 }
 
 #[cfg(test)]

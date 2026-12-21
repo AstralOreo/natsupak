@@ -117,13 +117,15 @@ impl<S: SecretStore> Authenticator<S> {
 
     /// Forgets an account and deletes its tokens from the keyring.
     pub async fn remove(&self, query: &str) -> Result<AccountInfo> {
-        let mut file = self.accounts()?;
+        let file = self.accounts()?;
         let uuid = file
             .find(query)
             .map(|a| a.uuid.clone())
             .ok_or_else(|| Error::AccountNotFound(query.to_owned()))?;
         self.store.delete(&uuid).await?;
-        let removed = file.remove(&uuid).expect("found above");
+        // Read again: the file may have changed while the keyring was busy.
+        let mut file = self.accounts()?;
+        let removed = file.remove(&uuid).ok_or_else(|| Error::AccountNotFound(query.to_owned()))?;
         file.save(&self.accounts_path)?;
         Ok(removed)
     }
@@ -131,7 +133,7 @@ impl<S: SecretStore> Authenticator<S> {
     /// Credentials for launching: `query` (UUID or name) or the active
     /// account. Refreshes tokens when the Minecraft token is close to expiry.
     pub async fn launch_account(&self, query: Option<&str>) -> Result<LaunchAccount> {
-        let mut file = self.accounts()?;
+        let file = self.accounts()?;
         let info = match query {
             Some(q) => file.find(q).cloned().ok_or_else(|| Error::AccountNotFound(q.to_owned()))?,
             None => file.active().cloned().ok_or(Error::NoAccount)?,
@@ -173,6 +175,8 @@ impl<S: SecretStore> Authenticator<S> {
             (fresh, secrets)
         };
 
+        // Read again: a sign-in or removal may have saved meanwhile.
+        let mut file = self.accounts()?;
         file.upsert(AccountInfo {
             last_used: Some(now()),
             ..info.clone()

@@ -79,11 +79,7 @@ pub async fn gitea_save(
     }
     // Also when saving fails: the keyring may have changed already.
     *state.gitea_token.lock().await = None;
-    {
-        let mut cfg = state.config.write().unwrap();
-        cfg.gitea = url.map(|url| GiteaSource { url, topic, owner });
-        cfg.save()?;
-    }
+    state.update_config(|cfg| cfg.gitea = url.map(|url| GiteaSource { url, topic, owner }))?;
     *state.gitea_token.lock().await = None;
     Ok(status(&state).await)
 }

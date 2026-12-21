@@ -37,6 +37,23 @@ pub fn err<T>(msg: impl Into<String>) -> CmdResult<T> {
 pub enum GameSlot {
     Preparing { task: u64 },
     Running { kill: Option<oneshot::Sender<()>> },
+    /// Being repaired, cloned or deleted: it cannot be started meanwhile.
+    Busy,
+}
+
+/// Holds an instance's slot as `Busy` until dropped.
+pub struct BusyGuard<'a> {
+    state: &'a AppState,
+    id: String,
+}
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        let mut games = self.state.games.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(games.get(&self.id), Some(GameSlot::Busy)) {
+            games.remove(&self.id);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -79,6 +96,17 @@ impl AppState {
 
     pub fn config(&self) -> Config {
         self.config.read().unwrap().clone()
+    }
+
+    /// Changes the settings and saves them. The change is made on a copy and
+    /// only kept when saving worked, so memory and disk never disagree.
+    pub fn update_config<R>(&self, f: impl FnOnce(&mut Config) -> R) -> natsu_core::Result<R> {
+        let mut cfg = self.config.write().unwrap_or_else(|e| e.into_inner());
+        let mut next = cfg.clone();
+        let r = f(&mut next);
+        next.save()?;
+        *cfg = next;
+        Ok(r)
     }
 
     pub fn dl(&self) -> Downloader {
@@ -151,6 +179,21 @@ impl AppState {
             None => RunState::Idle,
             Some(GameSlot::Preparing { .. }) => RunState::Preparing,
             Some(GameSlot::Running { .. }) => RunState::Running,
+            Some(GameSlot::Busy) => RunState::Preparing,
         }
+    }
+
+    /// Reserves an idle instance for a change that must not overlap a
+    /// launch; `doing` finishes the refusal ("Stop the instance before …").
+    pub fn reserve(&self, id: &str, doing: &str) -> CmdResult<BusyGuard<'_>> {
+        let mut games = self.games.lock().unwrap_or_else(|e| e.into_inner());
+        if games.contains_key(id) {
+            return Err(CmdError(format!("Stop the instance before {doing}")));
+        }
+        games.insert(id.to_owned(), GameSlot::Busy);
+        Ok(BusyGuard {
+            state: self,
+            id: id.to_owned(),
+        })
     }
 }
