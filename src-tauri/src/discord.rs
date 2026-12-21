@@ -131,7 +131,7 @@ fn run(rx: mpsc::Receiver<Msg>, mut app_id: Option<String>) {
         let pending = app_id.is_some() && shown != wanted;
         let wait = match (pending, client.is_none(), last_try) {
             (false, ..) => None,
-            (true, true, Some(t)) if t.elapsed() < RETRY => Some((RETRY - t.elapsed()).max(SETTLE)),
+            (true, true, Some(t)) if t.elapsed() < RETRY => Some(RETRY.saturating_sub(t.elapsed()).max(SETTLE)),
             (true, ..) => Some(SETTLE),
         };
         let msg = match wait {
@@ -185,10 +185,11 @@ fn run(rx: mpsc::Receiver<Msg>, mut app_id: Option<String>) {
             Ok(_) => shown = wanted.clone(),
             Err(_) => {
                 // Discord closed or stopped answering: drop the connection
-                // (it shows nothing for us now) and reconnect next round.
+                // (it shows nothing for us now) and reconnect after RETRY,
+                // not in a tight loop.
                 client = None;
                 shown = None;
-                last_try = None;
+                last_try = Some(Instant::now());
             }
         }
     }

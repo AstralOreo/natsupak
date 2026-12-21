@@ -51,7 +51,7 @@ pub async fn list_versions(dl: &Downloader, kind: LoaderKind, minecraft: &str) -
     let mut out = match kind {
         LoaderKind::Fabric | LoaderKind::Quilt => {
             let base = if kind == LoaderKind::Fabric { FABRIC_META } else { QUILT_META };
-            let entries: Vec<MetaEntry> = match dl.get_json(&format!("{base}/versions/loader/{minecraft}")).await {
+            let entries: Vec<MetaEntry> = match dl.get_json(&format!("{base}/versions/loader/{}", crate::seg(minecraft))).await {
                 Ok(e) => e,
                 // The meta servers answer 400/404 for versions they don't support.
                 Err(natsu_download::Error::Http { source, .. })

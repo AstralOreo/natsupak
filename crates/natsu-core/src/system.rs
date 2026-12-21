@@ -113,6 +113,10 @@ fn vendor_name(id: &str) -> &'static str {
 fn lookup(ids: &str, vendor: &str, device: &str) -> (Option<String>, Option<String>) {
     let v = vendor.trim_start_matches("0x").to_ascii_lowercase();
     let d = device.trim_start_matches("0x").to_ascii_lowercase();
+    // Non-PCI devices have no ids: an empty one would match the first entry.
+    if v.len() != 4 {
+        return (None, None);
+    }
     let mut lines = ids.lines();
     let Some(vendor_line) = lines.by_ref().find(|l| l.len() > 6 && l.starts_with(&v) && l.as_bytes()[4] == b' ') else {
         return (None, None);
@@ -121,6 +125,7 @@ fn lookup(ids: &str, vendor: &str, device: &str) -> (Option<String>, Option<Stri
     let model = lines
         .take_while(|l| l.starts_with('\t') || l.starts_with('#') || l.is_empty())
         .filter(|l| !l.starts_with("\t\t"))
+        .filter(|_| d.len() == 4)
         .find_map(|l| l.strip_prefix('\t')?.strip_prefix(&d)?.strip_prefix("  ").map(|n| n.trim().to_owned()));
     (Some(vendor_name), model)
 }

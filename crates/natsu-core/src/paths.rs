@@ -46,7 +46,12 @@ impl DataDir {
             }
         }
         // `instances` → `Instances` differ in case only; go through a temp name.
-        let is_old = r.join("instances").is_dir() && !r.join("Instances").is_dir();
+        // Compare listed names: on a case-insensitive disk (Windows, macOS)
+        // both spellings "exist".
+        let names: Vec<String> = std::fs::read_dir(r)
+            .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        let is_old = names.iter().any(|n| n == "instances") && !names.iter().any(|n| n == "Instances");
         if is_old && std::fs::rename(r.join("instances"), &tmp).is_ok() {
             let _ = std::fs::rename(&tmp, r.join("Instances"));
         }
@@ -156,9 +161,11 @@ pub fn valid_id(id: &str) -> bool {
 pub(crate) fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
     use std::path::Component;
     let rel = Path::new(rel);
-    if rel
-        .components()
-        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    // At least one real name: "" or "." would mean `base` itself.
+    if rel.components().any(|c| matches!(c, Component::Normal(_)))
+        && rel
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
     {
         Some(base.join(rel))
     } else {
@@ -176,6 +183,8 @@ mod tests {
         assert_eq!(safe_join(base, "a/b.ogg"), Some(PathBuf::from("/data/a/b.ogg")));
         assert_eq!(safe_join(base, "../etc/passwd"), None);
         assert_eq!(safe_join(base, "/etc/passwd"), None);
+        assert_eq!(safe_join(base, ""), None);
+        assert_eq!(safe_join(base, "."), None);
     }
 
     #[test]

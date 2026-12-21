@@ -26,6 +26,19 @@ pub use versions::{LoaderVersion, compare_versions, list_versions, neoforge_pref
 /// Written after a profile installed completely (Forge processors included).
 const MARKER: &str = ".natsu-installed";
 
+/// Percent-encodes one URL path segment (old version ids contain spaces).
+pub(crate) fn seg(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~+".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 pub(crate) fn io_err(path: &Path, source: std::io::Error) -> Error {
     Error::Io {
         path: path.to_owned(),

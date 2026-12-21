@@ -137,6 +137,8 @@ impl Defines {
         for stmt in statements(&text) {
             if let Some(rest) = stmt.strip_prefix("@import") {
                 if let Some(target) = import_target(rest) {
+                    // `file:///usr/share/…` as well as plain paths.
+                    let target = target.strip_prefix("file://").unwrap_or(target);
                     let p = if target.starts_with('/') {
                         PathBuf::from(target)
                     } else {
@@ -229,17 +231,39 @@ impl Defines {
     }
 }
 
+/// Removes `/* … */` comments, leaving quoted strings alone.
 fn strip_comments(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find("/*") {
-        out.push_str(&rest[..i]);
-        match rest[i + 2..].find("*/") {
-            Some(j) => rest = &rest[i + 2 + j + 2..],
-            None => return out,
+    let mut chars = s.char_indices().peekable();
+    let mut quote: Option<char> = None;
+    while let Some((i, c)) = chars.next() {
+        match quote {
+            Some(q) => {
+                out.push(c);
+                if c == '\\' {
+                    if let Some((_, n)) = chars.next() {
+                        out.push(n);
+                    }
+                } else if c == q {
+                    quote = None;
+                }
+            }
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                out.push(c);
+            }
+            None if c == '/' && s[i..].starts_with("/*") => match s[i + 2..].find("*/") {
+                Some(j) => {
+                    let end = i + 2 + j + 2;
+                    while chars.peek().is_some_and(|(k, _)| *k < end) {
+                        chars.next();
+                    }
+                }
+                None => return out,
+            },
+            None => out.push(c),
         }
     }
-    out.push_str(rest);
     out
 }
 
@@ -248,8 +272,21 @@ fn statements(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut depth = 0usize;
     let mut start: Option<usize> = None;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
     for (i, ch) in text.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
         match ch {
+            '"' | '\'' => quote = Some(ch),
             '{' => {
                 depth += 1;
                 start = None;
@@ -378,6 +415,13 @@ mod tests {
         assert!(d.get("n").is_none());
         let again = defs(&format!("@define-color c {};", a.css()));
         assert_eq!(again.get("c").unwrap().css(), a.css());
+    }
+
+    #[test]
+    fn quotes_hide_comment_markers_and_braces() {
+        assert_eq!(strip_comments("a \"/* x */\" /* gone */b"), "a \"/* x */\" b");
+        let t = "x { content: \"}\"; } @define-color a #fff;";
+        assert_eq!(statements(t), ["@define-color a #fff"]);
     }
 
     #[test]

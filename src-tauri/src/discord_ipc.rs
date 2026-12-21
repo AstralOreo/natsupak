@@ -85,12 +85,21 @@ fn candidates() -> Vec<PathBuf> {
 
 impl Client {
     /// Connects and completes the handshake for application `client_id`.
+    /// Every socket is tried in turn: a stale one left by a crashed
+    /// Discord must not hide the live one after it.
     pub fn connect(client_id: &str) -> Result<Self> {
-        let socket = candidates()
-            .into_iter()
-            .find_map(|p| conn::Conn::open(&p))
-            .ok_or_else(|| IpcError("Discord is not running".into()))?;
-        let mut c = Self { socket, nonce: 0 };
+        let mut last = IpcError("Discord is not running".into());
+        for p in candidates() {
+            let Some(socket) = conn::Conn::open(&p) else { continue };
+            match Self::handshake(Self { socket, nonce: 0 }, client_id) {
+                Ok(c) => return Ok(c),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    fn handshake(mut c: Self, client_id: &str) -> Result<Self> {
         c.write(HANDSHAKE, &json!({ "v": 1, "client_id": client_id }))?;
         // The first reply is READY (or an error and a closed socket).
         let deadline = Instant::now() + HANDSHAKE_TIMEOUT;

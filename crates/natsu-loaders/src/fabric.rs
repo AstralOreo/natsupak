@@ -19,7 +19,11 @@ pub async fn install(
 ) -> Result<()> {
     let base = if kind == LoaderKind::Quilt { QUILT_META } else { FABRIC_META };
     let mut profile: Value = dl
-        .get_json(&format!("{base}/versions/loader/{minecraft}/{version}/profile/json"))
+        .get_json(&format!(
+            "{base}/versions/loader/{}/{}/profile/json",
+            crate::seg(minecraft),
+            crate::seg(version)
+        ))
         .await?;
     profile["id"] = id.into();
     profile["inheritsFrom"] = minecraft.into();

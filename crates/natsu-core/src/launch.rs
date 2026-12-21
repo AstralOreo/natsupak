@@ -302,7 +302,9 @@ pub fn build_command(
     // Wrapper: `gamemoderun mangohud` → gamemoderun mangohud java …
     let mut program = prepared.java.clone();
     if let Some(wrapper) = cfg.wrapper.as_deref().filter(|w| !w.trim().is_empty()) {
-        let mut words = shlex::split(wrapper)
+        // Windows paths use `\` as separator, not as an escape.
+        let text = if cfg!(windows) { wrapper.replace('\\', "\\\\") } else { wrapper.to_owned() };
+        let mut words = shlex::split(&text)
             .ok_or_else(|| Error::Invalid(format!("cannot parse wrapper command `{wrapper}`")))?;
         // The first word must exist, and so must the well-known wrappers
         // (later words can be arguments, e.g. `gamescope -W 1920 --`).

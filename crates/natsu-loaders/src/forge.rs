@@ -32,6 +32,7 @@ use serde_json::Value;
 use crate::{io_err, write_profile};
 
 pub fn installer_url(kind: LoaderKind, version: &str) -> String {
+    let version = &crate::seg(version);
     match kind {
         LoaderKind::NeoForge if version.starts_with("1.20.1-") => format!(
             "https://maven.neoforged.net/releases/net/neoforged/forge/{version}/forge-{version}-installer.jar"
@@ -243,8 +244,11 @@ fn unpack(installer: &Path, libraries: &Path, work: &Path) -> Result<Unpacked> {
         if let Some(rel) = name.strip_prefix("maven/") {
             let dest = entry_path(libraries, rel)
                 .ok_or_else(|| Error::Invalid(format!("unsafe path `{name}` in installer")))?;
-            let size = zip.by_name(name).map(|e| e.size()).unwrap_or(0);
-            if std::fs::metadata(&dest).map(|m| m.len()).ok() != Some(size) {
+            // Maven files never change under one version, so a file of the
+            // right size is kept; an unreadable entry is always extracted
+            // (and then reports its error).
+            let size = zip.by_name(name).map(|e| e.size()).ok();
+            if size.is_none() || std::fs::metadata(&dest).map(|m| m.len()).ok() != size {
                 extract_entry(&mut zip, installer, name, &dest)?;
             }
         }

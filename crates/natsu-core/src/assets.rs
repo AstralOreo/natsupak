@@ -39,7 +39,8 @@ pub struct AssetObject {
 
 impl AssetObject {
     fn rel_path(&self) -> String {
-        format!("{}/{}", &self.hash[..2], self.hash)
+        // Hashes are checked at install; never panic on a bad one anyway.
+        format!("{}/{}", self.hash.get(..2).unwrap_or("00"), self.hash)
     }
 }
 
@@ -112,7 +113,9 @@ pub fn materialize_legacy_assets(
         }
         let src = objects.join(obj.rel_path());
         let _ = fs::remove_file(&dest);
-        if fs::hard_link(&src, &dest).is_err() {
+        // `resources/` in the game folder belongs to the game, which may
+        // change files there: a copy, so the shared cache stays intact.
+        if index.map_to_resources || fs::hard_link(&src, &dest).is_err() {
             fs::copy(&src, &dest).at(&dest)?;
         }
     }

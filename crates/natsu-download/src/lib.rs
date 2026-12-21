@@ -359,7 +359,10 @@ impl Downloader {
                 .await
                 .map_err(|e| Error::io(parent, e))?;
         }
-        let part = part_path(&item.dest);
+        // Its own temp name, so two downloads of one file never share it,
+        // removed on any failure or cancellation.
+        let part = unique_part_path(&item.dest);
+        let mut guard = PartGuard(&part, true);
         let mut req = self.client.get(&item.url);
         if let Some(Secret(auth)) = &item.auth {
             req = req.header(reqwest::header::AUTHORIZATION, auth);
@@ -374,9 +377,11 @@ impl Downloader {
             .await
             .map_err(|e| Error::io(&part, e))?;
         let mut hasher = Sha1::new();
+        let mut written = 0u64;
         let mut body = resp.bytes_stream();
         while let Some(chunk) = body.next().await {
             let chunk = chunk.map_err(http)?;
+            written += chunk.len() as u64;
             hasher.update(&chunk);
             file.write_all(&chunk)
                 .await
@@ -389,11 +394,19 @@ impl Downloader {
         file.flush().await.map_err(|e| Error::io(&part, e))?;
         drop(file);
 
+        if let Some(size) = item.size
+            && written != size
+        {
+            return Err(Error::HashMismatch {
+                url: item.url.clone(),
+                expected: format!("{size} bytes"),
+                actual: format!("{written} bytes"),
+            });
+        }
         let actual = hex::encode(hasher.finalize());
         if let Some(expected) = &item.sha1
             && !actual.eq_ignore_ascii_case(expected)
         {
-            let _ = tokio::fs::remove_file(&part).await;
             return Err(Error::HashMismatch {
                 url: item.url.clone(),
                 expected: expected.clone(),
@@ -410,12 +423,33 @@ impl Downloader {
         }
         tokio::fs::rename(&part, &item.dest)
             .await
-            .map_err(|e| Error::io(&item.dest, e))
+            .map_err(|e| Error::io(&item.dest, e))?;
+        guard.1 = false;
+        Ok(())
     }
 }
 
 fn backoff(attempt: u32) -> Duration {
     Duration::from_millis(500 * u64::from(attempt))
+}
+
+/// Deletes the partial file when dropped while still armed.
+struct PartGuard<'a>(&'a Path, bool);
+
+impl Drop for PartGuard<'_> {
+    fn drop(&mut self) {
+        if self.1 {
+            let _ = std::fs::remove_file(self.0);
+        }
+    }
+}
+
+fn unique_part_path(dest: &Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let mut s = OsString::from(dest.as_os_str());
+    s.push(format!(".{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    part_path(Path::new(&s))
 }
 
 fn part_path(dest: &Path) -> PathBuf {
@@ -444,7 +478,7 @@ async fn is_valid(item: &DownloadItem) -> Result<bool> {
     let path = item.dest.clone();
     let actual = tokio::task::spawn_blocking(move || sha1_file(&path))
         .await
-        .expect("hashing task panicked")?;
+        .map_err(|e| Error::io(&item.dest, io::Error::other(e.to_string())))??;
     Ok(actual.eq_ignore_ascii_case(expected))
 }
 

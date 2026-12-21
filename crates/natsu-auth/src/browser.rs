@@ -98,16 +98,33 @@ pub async fn begin(ep: &Endpoints, client_id: &str) -> Result<BrowserLogin> {
 
 struct Callback {
     code: Option<String>,
-    state: Option<String>,
     error: Option<String>,
 }
 
-/// Reads one request; `None` for anything that is not the OAuth redirect
-/// (favicon, port scans), which is answered with 404.
-async fn read_callback(mut sock: TcpStream) -> Option<Callback> {
-    let mut buf = vec![0u8; 8192];
-    let n = tokio::time::timeout(Duration::from_secs(5), sock.read(&mut buf)).await.ok()?.ok()?;
-    let req = String::from_utf8_lossy(&buf[..n]);
+/// Reads the request head (up to 16 KB): a long query may arrive in several
+/// packets.
+async fn read_head(sock: &mut TcpStream) -> Option<String> {
+    let mut buf = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 16 * 1024 {
+            let n = sock.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        Some(())
+    })
+    .await
+    .ok()??;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Reads one request; `None` for anything that is not this sign-in's
+/// redirect (favicon, port scans, a stale tab), which gets a 404.
+async fn read_callback(mut sock: TcpStream, expected_state: &str) -> Option<Callback> {
+    let req = read_head(&mut sock).await?;
     let target = req.lines().next()?.strip_prefix("GET ")?.split(' ').next()?.to_owned();
     let query = target.strip_prefix("/?").unwrap_or("");
     let get = |k: &str| {
@@ -117,8 +134,15 @@ async fn read_callback(mut sock: TcpStream) -> Option<Callback> {
             .find(|(key, _)| *key == k)
             .map(|(_, v)| unpct(v))
     };
-    let cb = Callback { code: get("code"), state: get("state"), error: get("error") };
-    if cb.code.is_none() && cb.error.is_none() {
+    let error = get("error").filter(|e| !e.is_empty()).map(|e| match get("error_description") {
+        Some(d) if !d.trim().is_empty() => format!("{e}: {}", d.trim()),
+        _ => e,
+    });
+    let cb = Callback { code: get("code").filter(|c| !c.is_empty()), error };
+    // A callback with the wrong state is forged or from an older attempt:
+    // never tell that tab it signed in.
+    let ours = get("state").as_deref() == Some(expected_state);
+    if !ours || (cb.code.is_none() && cb.error.is_none()) {
         let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
         return None;
     }
@@ -142,15 +166,25 @@ async fn read_callback(mut sock: TcpStream) -> Option<Callback> {
 impl BrowserLogin {
     /// Waits for the redirect, validates `state`, and exchanges the code.
     pub async fn finish(self, http: &reqwest::Client, ep: &Endpoints, client_id: &str) -> Result<MsTokens> {
+        // Each connection is read on its own task, so a browser's idle
+        // preconnect does not hold up the real redirect.
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Callback>(1);
         let cb = tokio::time::timeout(TIMEOUT, async {
             loop {
-                let Ok((sock, _)) = self.listener.accept().await else { continue };
-                if let Some(cb) = read_callback(sock).await {
-                    // A callback with the wrong state is a forged or stale
-                    // request: ignore it and keep waiting for the real one.
-                    if cb.state.as_deref() == Some(self.state.as_str()) {
-                        return cb;
-                    }
+                tokio::select! {
+                    accepted = self.listener.accept() => match accepted {
+                        Ok((sock, _)) => {
+                            let (tx, state) = (tx.clone(), self.state.clone());
+                            tokio::spawn(async move {
+                                if let Some(cb) = read_callback(sock, &state).await {
+                                    let _ = tx.send(cb).await;
+                                }
+                            });
+                        }
+                        // E.g. out of file handles: wait instead of spinning.
+                        Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+                    },
+                    Some(cb) = rx.recv() => return cb,
                 }
             }
         })
@@ -158,9 +192,9 @@ impl BrowserLogin {
         .map_err(|_| Error::BrowserTimeout)?;
 
         if let Some(error) = cb.error {
-            return Err(if error == "access_denied" { Error::LoginDeclined } else { Error::BrowserLogin(error) });
+            return Err(if error.starts_with("access_denied") { Error::LoginDeclined } else { Error::BrowserLogin(error) });
         }
-        let code = cb.code.expect("checked in read_callback");
+        let code = cb.code.ok_or_else(|| Error::BrowserLogin("Microsoft sent no sign-in code".into()))?;
 
         const CTX: &str = "exchanging the Microsoft sign-in code";
         let resp = http
