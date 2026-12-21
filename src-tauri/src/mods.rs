@@ -39,6 +39,10 @@ pub struct ModEntry {
     icon: Option<String>,
     /// "client", "server" or "both" when the jar says (Fabric, Quilt).
     env: Option<&'static str>,
+    /// The mod's id (and ids it provides), as other mods name it.
+    ids: Vec<String>,
+    /// Ids of the mods this one cannot work without.
+    requires: Vec<String>,
     size: u64,
     /// Unix milliseconds.
     modified: u64,
@@ -61,6 +65,8 @@ struct Meta {
     loader: Option<&'static str>,
     icon_path: Option<String>,
     env: Option<&'static str>,
+    provides: Vec<String>,
+    requires: Vec<String>,
 }
 
 fn mods_dir(state: &AppState, id: &str) -> CmdResult<PathBuf> {
@@ -285,6 +291,8 @@ pub(crate) fn read_mods(dir: &Path) -> Vec<ModEntry> {
                 loader: meta.loader,
                 icon,
                 env: meta.env,
+                ids: meta.id.into_iter().chain(meta.provides).collect(),
+                requires: meta.requires,
                 size: f.size,
                 modified: f.modified,
                 path: f.path.to_string_lossy().into_owned(),
@@ -594,6 +602,14 @@ fn fabric(text: &str) -> Option<Meta> {
         loader: Some("fabric"),
         icon_path: icon_of(&v["icon"]),
         env: side(str_of(&v["environment"]).as_deref()),
+        provides: v["provides"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| str_of(x).or_else(|| str_of(&x["id"]))).collect())
+            .unwrap_or_default(),
+        requires: v["depends"]
+            .as_object()
+            .map(|m| m.keys().filter(|k| !PLATFORM.contains(&k.as_str())).cloned().collect())
+            .unwrap_or_default(),
     })
 }
 
@@ -624,7 +640,39 @@ fn quilt(text: &str) -> Option<Meta> {
         loader: Some("quilt"),
         icon_path: icon_of(&md["icon"]),
         env: side(str_of(&v["minecraft"]["environment"]).as_deref()),
+        provides: Vec::new(),
+        requires: ql["depends"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|d| d["optional"].as_bool() != Some(true))
+                    .filter_map(|d| str_of(d).or_else(|| str_of(&d["id"])))
+                    .map(|d| d.rsplit(':').next().unwrap_or(&d).to_owned())
+                    .filter(|d| !PLATFORM.contains(&d.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
+}
+
+/// Ids that are the game or the loader, not mods in the folder.
+const PLATFORM: [&str; 8] = ["minecraft", "java", "forge", "neoforge", "fabricloader", "fabric", "quilt_loader", "javafml"];
+
+/// Required dependencies of mod `id` in a (Neo)Forge `mods.toml`:
+/// `[[dependencies.<id>]]` with `mandatory = true` (Forge) or
+/// `type = "required"` (NeoForge, also the default there).
+fn forge_requires(v: &toml::Value, id: Option<&str>) -> Vec<String> {
+    let Some(list) = id.and_then(|id| v.get("dependencies")?.get(id)?.as_array()) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter(|d| match d.get("type").and_then(|t| t.as_str()) {
+            Some(t) => t.eq_ignore_ascii_case("required"),
+            None => d.get("mandatory").and_then(|m| m.as_bool()).unwrap_or(true),
+        })
+        .filter_map(|d| d.get("modId")?.as_str().map(str::to_owned))
+        .filter(|d| !PLATFORM.contains(&d.as_str()))
+        .collect()
 }
 
 fn forge(text: &str, loader: &'static str) -> Option<Meta> {
@@ -649,6 +697,8 @@ fn forge(text: &str, loader: &'static str) -> Option<Meta> {
         loader: Some(loader),
         icon_path: s("logoFile"),
         env: None,
+        provides: Vec::new(),
+        requires: forge_requires(&v, s("modId").as_deref()),
     })
 }
 
@@ -669,6 +719,11 @@ fn mcmod(text: &str) -> Option<Meta> {
         loader: Some("forge"),
         icon_path: str_of(&m["logoFile"]),
         env: None,
+        provides: Vec::new(),
+        requires: m["requiredMods"]
+            .as_array()
+            .map(|a| a.iter().filter_map(str_of).filter(|d| !PLATFORM.contains(&d.as_str())).collect())
+            .unwrap_or_default(),
     })
 }
 
@@ -710,6 +765,18 @@ mod tests {
         assert_eq!(m.name.as_deref(), Some("Sodium"));
         assert_eq!(m.authors, ["JellySquid", "IMS"]);
         assert_eq!(m.icon_path.as_deref(), Some("b.png"));
+    }
+
+    #[test]
+    fn reads_required_dependencies() {
+        let m = forge(
+            "[[mods]]\nmodId=\"addon\"\n[[dependencies.addon]]\nmodId=\"neoforge\"\ntype=\"required\"\n[[dependencies.addon]]\nmodId=\"create\"\ntype=\"required\"\n[[dependencies.addon]]\nmodId=\"jei\"\ntype=\"optional\"\n",
+            "neoforge",
+        )
+        .unwrap();
+        assert_eq!(m.requires, ["create"]);
+        let f = fabric(r#"{"id":"a","depends":{"fabricloader":"*","minecraft":"*","b":"*"},"suggests":{"c":"*"}}"#).unwrap();
+        assert_eq!(f.requires, ["b"]);
     }
 
     #[test]

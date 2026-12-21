@@ -346,8 +346,23 @@
   }
 
   async function setEnabled(targets: ModEntry[], enabled: boolean) {
-    const todo = targets.filter((m) => m.enabled !== enabled && !pending.has(m.file) && !isLocked(m));
+    let todo = targets.filter((m) => m.enabled !== enabled && !pending.has(m.file) && !isLocked(m));
     if (todo.length === 0) return;
+    // Disabling a mod also disables every enabled mod that requires it.
+    const also: ModEntry[] = [];
+    if (!enabled && list) {
+      const seen = new Set(todo.map((m) => m.file));
+      for (let i = 0; i < todo.length; i++) {
+        const ids = new Set(todo[i].ids);
+        for (const m of list.mods) {
+          if (!m.enabled || seen.has(m.file) || pending.has(m.file) || isLocked(m)) continue;
+          if (!m.requires.some((r) => ids.has(r))) continue;
+          seen.add(m.file);
+          todo.push(m);
+          also.push(m);
+        }
+      }
+    }
     const files = todo.map((m) => m.file);
     pending = new Set([...pending, ...files]);
     const renamed = new Map<string, string>();
@@ -371,6 +386,8 @@
     }
     pending = new Set([...pending].filter((f) => !files.includes(f)));
     loadTracked();
+    const extra = also.filter((m) => renamed.has(m.file));
+    if (extra.length > 0) app.info(`Also disabled, they need it: ${extra.map((m) => m.name).join(", ")}`);
     if (renamed.size > 0 && inst.state !== "idle") app.info("Mod changes take effect the next time you launch.");
   }
 

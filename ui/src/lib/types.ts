@@ -262,6 +262,9 @@ export interface ModEntry {
   icon: string | null;
   /** From the jar (Fabric/Quilt). */
   env: ModEnv | null;
+  /** The mod's id (and ids it provides), and the ids of mods it requires. */
+  ids: string[];
+  requires: string[];
   size: number;
   modified: number;
 }
