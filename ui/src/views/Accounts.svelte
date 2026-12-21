@@ -150,7 +150,7 @@
         class="btn ghost icon"
         aria-label="Copy code"
         title="Copy code"
-        onclick={() => navigator.clipboard.writeText(c.user_code)}><Copy size={16} /></button
+        onclick={() => navigator.clipboard.writeText(c.user_code).catch(() => {})}><Copy size={16} /></button
       >
     </div>
     <button class="btn primary" onclick={() => api.openUrl(c.verification_uri)}>

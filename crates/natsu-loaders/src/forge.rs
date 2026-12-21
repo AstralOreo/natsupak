@@ -184,8 +184,8 @@ fn zip_err(path: &Path, source: zip::result::ZipError) -> Error {
 /// escape it.
 fn entry_path(base: &Path, name: &str) -> Option<PathBuf> {
     let rel = Path::new(name.trim_start_matches('/'));
-    rel.components()
-        .all(|c| matches!(c, Component::Normal(_)))
+    // At least one name: "" or "/" would be `base` itself.
+    (rel.components().next().is_some() && rel.components().all(|c| matches!(c, Component::Normal(_))))
         .then(|| base.join(rel))
 }
 
@@ -194,11 +194,20 @@ fn extract_entry(zip: &mut zip::ZipArchive<File>, archive: &Path, name: &str, de
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| io_err(dir, e))?;
     }
+    if entry.is_symlink() {
+        return Err(Error::Invalid(format!("refusing link `{name}` in installer")));
+    }
     let tmp = dest.with_extension("natsu-tmp");
-    let mut out = File::create(&tmp).map_err(|e| io_err(&tmp, e))?;
-    std::io::copy(&mut entry, &mut out).map_err(|e| io_err(&tmp, e))?;
-    out.flush().map_err(|e| io_err(&tmp, e))?;
-    std::fs::rename(&tmp, dest).map_err(|e| io_err(dest, e))
+    let mut write = || -> std::io::Result<()> {
+        let mut out = File::create(&tmp)?;
+        std::io::copy(&mut entry, &mut out)?;
+        out.flush()?;
+        std::fs::rename(&tmp, dest)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        io_err(dest, e)
+    })
 }
 
 fn read_entry_json(zip: &mut zip::ZipArchive<File>, archive: &Path, name: &str) -> Result<Value> {

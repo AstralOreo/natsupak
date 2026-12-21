@@ -159,10 +159,14 @@ impl Lock {
 
     fn save(&self, dir: &Path) -> Result<()> {
         let path = dir.join(LOCK_FILE);
-        let tmp = dir.join(format!("{LOCK_FILE}.tmp"));
+        let tmp = dir.join(format!("{LOCK_FILE}.{}.tmp", unique()));
         let text = serde_json::to_vec_pretty(self).expect("lock serializes");
-        std::fs::write(&tmp, text).map_err(|e| io(&tmp, e))?;
-        std::fs::rename(&tmp, &path).map_err(|e| io(&path, e))
+        std::fs::write(&tmp, text).map_err(|e| io(&tmp, e)).and_then(|_| {
+            std::fs::rename(&tmp, &path).map_err(|e| {
+                let _ = std::fs::remove_file(&tmp);
+                io(&path, e)
+            })
+        })
     }
 }
 
@@ -301,12 +305,22 @@ impl Shared {
     /// Best effort, like the rest of the cache.
     fn save(&self, path: &Path) {
         let Some(dir) = path.parent() else { return };
-        let tmp = path.with_extension("json.tmp");
+        let tmp = path.with_extension(format!("json.{}.tmp", unique()));
         let text = serde_json::to_vec(self).expect("cache serializes");
-        let _ = std::fs::create_dir_all(dir)
+        let ok = std::fs::create_dir_all(dir)
             .and_then(|_| std::fs::write(&tmp, text))
             .and_then(|_| std::fs::rename(&tmp, path));
+        if ok.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
+}
+
+/// A temp-file suffix no other writer (thread or process) uses at once.
+fn unique() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
 }
 
 fn base_name(file: &str) -> &str {

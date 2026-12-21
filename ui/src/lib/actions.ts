@@ -6,6 +6,8 @@ import { app } from "./store.svelte";
 import type { ImportReport, Instance } from "./types";
 
 export async function deleteInstance(inst: Instance): Promise<boolean> {
+  // A request still open (another instance) is answered "no" first.
+  app.deleteRequest?.resolve(false);
   const ok = await new Promise<boolean>((resolve) => (app.deleteRequest = { inst, resolve }));
   if (!ok) return false;
   try {

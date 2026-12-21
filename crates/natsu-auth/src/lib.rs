@@ -211,7 +211,7 @@ impl<S: SecretStore> Authenticator<S> {
         let secrets = AccountSecrets {
             ms_refresh_token: ms.refresh_token.clone(),
             mc_access_token: mc.access_token,
-            mc_expires_at: now + mc.expires_in,
+            mc_expires_at: now.saturating_add(mc.expires_in),
         };
         Ok((info, secrets))
     }

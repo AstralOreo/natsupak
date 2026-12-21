@@ -226,7 +226,7 @@ async fn main() -> Result<()> {
             let manifest = fetch_manifest(&dl, &data).await?;
             println!("latest release: {}  snapshot: {}", manifest.latest.release, manifest.latest.snapshot);
             for v in manifest.versions.iter().filter(|v| all || v.kind == "release").take(limit) {
-                println!("{:<24} {:<10} {}", v.id, v.kind, &v.release_time[..10.min(v.release_time.len())]);
+                println!("{:<24} {:<10} {}", v.id, v.kind, v.release_time.get(..10).unwrap_or(&v.release_time));
             }
         }
         Cmd::Create { name, version, loader } => {

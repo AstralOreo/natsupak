@@ -247,9 +247,23 @@ impl Instance {
                 source: None,
             },
         };
-        fs::create_dir_all(instance.game_dir()).at(&instance.game_dir())?;
-        crate::options::apply_template(data, &instance.game_dir())?;
-        instance.save()?;
+        // Claim the folder atomically (two creations of one name cannot
+        // both succeed); a half-made instance is removed again.
+        if let Some(parent) = instance.dir.parent() {
+            fs::create_dir_all(parent).at(parent)?;
+        }
+        match fs::create_dir(&instance.dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(Error::InstanceExists(instance.id)),
+            r => r.at(&instance.dir)?,
+        }
+        let made = fs::create_dir_all(instance.game_dir())
+            .at(&instance.game_dir())
+            .and_then(|_| crate::options::apply_template(data, &instance.game_dir()))
+            .and_then(|_| instance.save());
+        if let Err(e) = made {
+            let _ = fs::remove_dir_all(&instance.dir);
+            return Err(e);
+        }
         Ok(instance)
     }
 

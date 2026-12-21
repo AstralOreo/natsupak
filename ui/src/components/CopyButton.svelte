@@ -7,7 +7,11 @@
   let copied = $state(false);
 
   async function copy() {
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return; // no clipboard access: nothing to show as copied
+    }
     copied = true;
     setTimeout(() => (copied = false), 1500);
   }

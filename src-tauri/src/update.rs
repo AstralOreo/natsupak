@@ -93,7 +93,9 @@ fn newer(latest: &str, current: &str) -> bool {
     let n = a.len().max(b.len());
     a.resize(n, 0);
     b.resize(n, 0);
-    a > b
+    // The same numbers: a final release is newer than its pre-release.
+    let pre = |v: &str| v.trim().contains('-');
+    a > b || (a == b && pre(current) && !pre(latest))
 }
 
 /// How this copy of Natsupak can update itself.
@@ -361,6 +363,7 @@ mod tests {
         assert!(!newer("v0.1.2", "0.1.2"));
         assert!(!newer("v0.1.0", "0.1.2"));
         assert!(!newer("0.2.0-beta", "0.2.0"));
+        assert!(newer("v0.2.0", "0.2.0-rc.1"));
     }
 
     #[test]

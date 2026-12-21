@@ -71,8 +71,12 @@
 
   async function copy() {
     const text = shown.map((e) => `${clock(e.timestamp)} [${e.level}] ${e.text}`).join("\n");
-    await navigator.clipboard.writeText(text);
-    app.info(`Copied ${shown.length} lines`);
+    try {
+      await navigator.clipboard.writeText(text);
+      app.info(`Copied ${shown.length} lines`);
+    } catch (e) {
+      app.error(`Could not copy: ${e}`);
+    }
   }
 </script>
 

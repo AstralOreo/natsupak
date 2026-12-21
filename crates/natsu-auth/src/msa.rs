@@ -86,7 +86,9 @@ pub async fn poll_device_code(
     let deadline = Instant::now() + Duration::from_secs(code.expires_in);
     let mut interval = code.interval;
     loop {
-        tokio::time::sleep(Duration::from_secs(interval)).await;
+        // Never sleep past the code's expiry.
+        let left = deadline.saturating_duration_since(Instant::now());
+        tokio::time::sleep(Duration::from_secs(interval).min(left)).await;
         if Instant::now() >= deadline {
             return Err(Error::DeviceCodeExpired);
         }

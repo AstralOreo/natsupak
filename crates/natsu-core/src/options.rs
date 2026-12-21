@@ -40,6 +40,13 @@ pub fn read_template(data: &DataDir) -> Result<Option<Vec<(String, String)>>> {
 /// Sets (or, with `None`, removes) options in the template, keeping every
 /// other line and the order; creates the template when needed.
 pub fn update_template(data: &DataDir, changes: &[(String, Option<String>)]) -> Result<()> {
+    // One `key:value` per line: a line break would add other settings.
+    if let Some((k, _)) = changes
+        .iter()
+        .find(|(k, v)| k.contains(['\n', '\r', ':']) || v.as_deref().is_some_and(|v| v.contains(['\n', '\r'])))
+    {
+        return Err(crate::Error::Invalid(format!("invalid game option `{k}`")));
+    }
     let mut pairs = read_template(data)?.unwrap_or_default();
     for (key, value) in changes {
         let pos = pairs.iter().position(|(k, _)| k == key);

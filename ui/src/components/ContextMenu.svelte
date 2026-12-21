@@ -40,7 +40,11 @@
   let pos = $derived.by(() => {
     const w = 230;
     const h = items.length * 34 + items.filter((i) => i.divider).length * 9 + 8;
-    return { left: Math.min(x, window.innerWidth - w - 8), top: Math.min(y, window.innerHeight - h - 8) };
+    // …and never past its top-left corner in a small window.
+    return {
+      left: Math.max(8, Math.min(x, window.innerWidth - w - 8)),
+      top: Math.max(8, Math.min(y, window.innerHeight - h - 8)),
+    };
   });
 
   $effect(() => {

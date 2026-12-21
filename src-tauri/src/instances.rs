@@ -236,7 +236,6 @@ pub async fn clone_instance(state: State<'_, AppState>, id: String, name: String
 /// Zips the game's logs and crash reports to `path`. Returns how many files.
 #[tauri::command]
 pub async fn export_logs(state: State<'_, AppState>, id: String, path: std::path::PathBuf) -> CmdResult<usize> {
-    use std::io::Write;
     let inst = Instance::load(&state.data()?, &id)?;
     let game = inst.game_dir();
     tokio::task::spawn_blocking(move || -> CmdResult<usize> {
@@ -254,15 +253,23 @@ pub async fn export_logs(state: State<'_, AppState>, id: String, path: std::path
             return err("This instance has no logs yet");
         }
         let tmp = path.with_extension("zip.tmp");
-        let file = std::fs::File::create(&tmp)?;
-        let mut zip = zip::ZipWriter::new(file);
-        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (name, src) in &files {
-            zip.start_file(name.as_str(), opts).map_err(|e| crate::state::CmdError(e.to_string()))?;
-            zip.write_all(&std::fs::read(src)?)?;
+        let write = || -> CmdResult<()> {
+            let file = std::fs::File::create(&tmp)?;
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            for (name, src) in &files {
+                zip.start_file(name.as_str(), opts).map_err(|e| crate::state::CmdError(e.to_string()))?;
+                // Streamed: a big log is not read into memory whole.
+                std::io::copy(&mut std::fs::File::open(src)?, &mut zip)?;
+            }
+            zip.finish().map_err(|e| crate::state::CmdError(e.to_string()))?;
+            std::fs::rename(&tmp, &path)?;
+            Ok(())
+        };
+        if let Err(e) = write() {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
         }
-        zip.finish().map_err(|e| crate::state::CmdError(e.to_string()))?;
-        std::fs::rename(&tmp, &path)?;
         Ok(files.len())
     })
     .await
