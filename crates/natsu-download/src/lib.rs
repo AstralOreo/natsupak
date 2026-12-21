@@ -96,6 +96,9 @@ pub struct DownloadItem {
     pub executable: bool,
     /// `Authorization` header value (private Gitea assets). Never printed.
     pub auth: Option<Secret>,
+    /// An existing file of the right size is trusted without hashing it
+    /// (content-addressed files such as game assets, checked when fetched).
+    pub trust_size: bool,
 }
 
 /// A string kept out of `Debug` output.
@@ -117,7 +120,14 @@ impl DownloadItem {
             size: None,
             executable: false,
             auth: None,
+            trust_size: false,
         }
+    }
+
+    /// See [`DownloadItem::trust_size`].
+    pub fn trust_size(mut self, yes: bool) -> Self {
+        self.trust_size = yes;
+        self
     }
 
     pub fn auth(mut self, auth: Option<String>) -> Self {
@@ -508,6 +518,9 @@ async fn is_valid(item: &DownloadItem) -> Result<bool> {
     let Some(expected) = &item.sha1 else {
         return Ok(true);
     };
+    if item.trust_size && item.size.is_some() {
+        return Ok(true);
+    }
     let path = item.dest.clone();
     let actual = tokio::task::spawn_blocking(move || sha1_file(&path))
         .await

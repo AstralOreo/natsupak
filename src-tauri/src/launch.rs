@@ -533,6 +533,10 @@ impl Tail {
         };
         self.rest.extend(buf);
         let Some(cut) = self.rest.iter().rposition(|&b| b == b'\n') else {
+            // A "line" that never ends is not kept growing forever.
+            if self.rest.len() > 1 << 20 {
+                self.rest.clear();
+            }
             return 0;
         };
         let done: Vec<u8> = self.rest.drain(..=cut).collect();
@@ -557,6 +561,12 @@ fn read_from(path: &Path, since: SystemTime, pos: &mut u64) -> Option<Vec<u8>> {
     }
     if meta.len() == *pos {
         return None;
+    }
+    // Catching up on a big log (a game found again after a restart): only
+    // its last 4 MB, which is more than the console keeps anyway.
+    const MAX_READ: u64 = 4 << 20;
+    if meta.len() - *pos > MAX_READ {
+        *pos = meta.len() - MAX_READ;
     }
     let mut f = std::fs::File::open(path).ok()?;
     f.seek(SeekFrom::Start(*pos)).ok()?;

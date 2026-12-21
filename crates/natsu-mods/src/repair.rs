@@ -75,7 +75,7 @@ struct Todo {
 /// disabled), or is locked.
 fn plan(inst: &Instance, files: &[(String, String)], report: &mut RepairReport) -> Vec<Todo> {
     let game_dir = inst.game_dir();
-    let target = Target::of(inst);
+    let locked = content::locked_files(&Target::of(inst));
     let mut todo = Vec::new();
     for (rel, sha1) in files {
         report.checked += 1;
@@ -85,9 +85,8 @@ fn plan(inst: &Instance, files: &[(String, String)], report: &mut RepairReport) 
         {
             continue;
         }
-        if let Some((folder, file)) = rel.split_once('/')
-            && content::is_locked(&target, folder, file)
-        {
+        let key = rel.strip_suffix(".disabled").unwrap_or(rel);
+        if locked.contains(key) {
             report.kept_locked.push(rel.clone());
             continue;
         }

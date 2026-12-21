@@ -1252,6 +1252,11 @@ pub fn set_locked(target: &Target, folder: &str, file: &str, locked: bool) -> Re
 }
 
 /// Whether the file (enabled or disabled) is locked.
+/// The `folder/file` keys of every locked file, read once.
+pub fn locked_files(target: &Target) -> HashSet<String> {
+    Lock::load(&target.instance_dir).files.into_iter().filter(|(_, e)| e.locked).map(|(k, _)| k).collect()
+}
+
 pub fn is_locked(target: &Target, folder: &str, file: &str) -> bool {
     Lock::load(&target.instance_dir)
         .files

@@ -68,9 +68,12 @@ pub async fn install_assets(
         }
         let rel = obj.rel_path();
         items.push(
+            // Named by their hash and checked when downloaded: an existing
+            // object of the right size is not hashed again on every launch.
             DownloadItem::new(format!("{RESOURCES_URL}/{rel}"), objects.join(&rel))
                 .sha1(Some(obj.hash.clone()))
-                .size(Some(obj.size)),
+                .size(Some(obj.size))
+                .trust_size(true),
         );
     }
     dl.download_all(items, progress).await?;

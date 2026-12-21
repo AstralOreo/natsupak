@@ -53,6 +53,15 @@ impl VersionManifest {
 /// Fetches the manifest and refreshes the on-disk copy; falls back to the
 /// cached copy when the network is unavailable.
 pub async fn fetch_manifest(dl: &Downloader, data: &DataDir) -> Result<VersionManifest> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    // One launch reads it once per inherited profile: reuse a fresh copy.
+    static RECENT: Mutex<Option<(Instant, VersionManifest)>> = Mutex::new(None);
+    if let Some((at, m)) = RECENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && at.elapsed() < Duration::from_secs(60)
+    {
+        return Ok(m.clone());
+    }
     let path = data.version_manifest();
     match dl.get_bytes(VERSION_MANIFEST_URL).await {
         Ok(bytes) => {
@@ -65,6 +74,7 @@ pub async fn fetch_manifest(dl: &Downloader, data: &DataDir) -> Result<VersionMa
                 std::fs::create_dir_all(parent).at(parent)?;
             }
             std::fs::write(&path, &bytes).at(&path)?;
+            *RECENT.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), manifest.clone()));
             Ok(manifest)
         }
         Err(net) if path.exists() => read_json(&path).or(Err(net.into())),

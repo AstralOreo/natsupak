@@ -122,6 +122,8 @@
 
   // Search as filters change; typing is debounced.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // A search still waiting when the page closes is dropped.
+  $effect(() => () => clearTimeout(timer));
   $effect(() => {
     void [browse.source, browse.type, browse.categories.length, browse.sort, browse.targetId, browse.loaders.length, browse.gameVersion];
     void browse.categories.join();
