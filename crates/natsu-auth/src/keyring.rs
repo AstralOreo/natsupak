@@ -92,14 +92,20 @@ mod imp {
     use super::APP;
     use crate::error::{Error, Result};
 
-    /// One file per secret, named by the hex of its attributes.
+    /// One file per secret, named by the hex of its attributes; a name that
+    /// would be too long for Windows is the SHA-256 of the attributes
+    /// instead (shorter names keep their old form, so nothing moves).
     fn path(attrs: &[(&str, &str)]) -> Result<PathBuf> {
         let base = std::env::var_os("LOCALAPPDATA")
             .ok_or_else(|| Error::Keyring("LOCALAPPDATA is not set".into()))?;
         let mut sorted = attrs.to_vec();
         sorted.sort();
         let key: String = sorted.iter().map(|(k, v)| format!("{k}={v};")).collect();
-        let name: String = key.bytes().map(|b| format!("{b:02x}")).collect();
+        let mut name: String = key.bytes().map(|b| format!("{b:02x}")).collect();
+        if name.len() > 120 {
+            use sha2::Digest;
+            name = format!("h-{:x}", sha2::Sha256::digest(key.as_bytes()));
+        }
         Ok(PathBuf::from(base).join(APP).join("secrets").join(format!("{name}.bin")))
     }
 
@@ -129,8 +135,17 @@ mod imp {
         if ok == 0 {
             return Err(Error::Keyring(format!("DPAPI failed: {}", std::io::Error::last_os_error())));
         }
-        // SAFETY: on success `out` holds `cbData` bytes allocated with LocalAlloc.
-        let bytes = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec() };
+        if out.pbData.is_null() {
+            return Ok(Vec::new());
+        }
+        // SAFETY: on success `out` holds `cbData` bytes allocated with
+        // LocalAlloc (a null pointer, possible for an empty secret, is
+        // handled above).
+        let bytes = if out.cbData == 0 {
+            Vec::new()
+        } else {
+            unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec() }
+        };
         unsafe { LocalFree(out.pbData.cast()) };
         Ok(bytes)
     }

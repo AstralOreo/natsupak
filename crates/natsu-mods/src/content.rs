@@ -843,7 +843,13 @@ pub async fn install(
             ));
         }
         let version = match version_id {
-            Some(id) => mr.version(&id).await?,
+            Some(id) => {
+                let v = mr.version(&id).await?;
+                if v.primary_file().is_none() {
+                    return Err(Error::Invalid(format!("Version {} of {project} has no file to install", v.version_number)));
+                }
+                v
+            }
             None => {
                 let all = mr
                     .versions(&project, &target.loaders_for(kind), std::slice::from_ref(&target.minecraft))

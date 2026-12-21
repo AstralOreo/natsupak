@@ -128,14 +128,16 @@
     }
   }
 
-  async function save(overwrite = false) {
-    if (!current || !draft || saving) return;
-    const path = current;
-    const text = draft.text;
+  // The file and its draft are fixed when Save is pressed, so switching
+  // files while it runs updates the right one.
+  async function save(overwrite = false, path = current, d = draft) {
+    if (!path || !d || saving) return;
+    const text = d.text;
     saving = true;
     try {
-      const modified = await api.configWrite(inst.id, path, text, overwrite ? null : draft.modified);
-      draft = { text: draft.text, saved: text, modified };
+      const modified = await api.configWrite(inst.id, path, text, overwrite ? null : d.modified);
+      d.saved = text;
+      d.modified = modified;
       app.info(`Saved ${path.split("/").pop()}`);
       loadList();
     } catch (e) {
@@ -145,7 +147,7 @@
           { title: "Changed on disk", kind: "warning", okLabel: "Overwrite", cancelLabel: "Cancel" },
         );
         saving = false;
-        if (ok) await save(true);
+        if (ok) await save(true, path, d);
         return;
       }
       app.error(message(e));

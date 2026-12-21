@@ -177,6 +177,9 @@ impl Defines {
     }
 
     fn eval(&self, expr: &str, depth: u8) -> Option<Color> {
+        if depth > 16 {
+            return None;
+        }
         let e = expr.trim();
         if let Some(r) = e.strip_prefix('@') {
             return self.resolve(r, depth);
@@ -357,6 +360,13 @@ mod tests {
         assert_eq!(d.get("e").unwrap().css(), "rgb(255 0 0 / 0.250)");
         assert_eq!(d.get("f").unwrap().css(), "#808080");
         assert!(d.get("missing").is_none());
+    }
+
+    #[test]
+    fn deep_nesting_gives_up() {
+        let deep = format!("{}#fff{}", "lighter(".repeat(400), ")".repeat(400));
+        let d = defs(&format!("@define-color x {deep};"));
+        assert!(d.get("x").is_none());
     }
 
     #[test]

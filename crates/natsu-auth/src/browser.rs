@@ -50,6 +50,10 @@ fn pct(s: &str) -> String {
     out
 }
 
+fn hex_nibble(c: u8) -> Option<u8> {
+    (c as char).to_digit(16).map(|d| d as u8)
+}
+
 fn unpct(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::new();
@@ -57,8 +61,10 @@ fn unpct(s: &str) -> String {
     while i < b.len() {
         match b[i] {
             b'+' => out.push(b' '),
-            b'%' if i + 2 < b.len() && u8::from_str_radix(&s[i + 1..i + 3], 16).is_ok() => {
-                out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap());
+            b'%' if i + 2 < b.len()
+                && let (Some(hi), Some(lo)) = (hex_nibble(b[i + 1]), hex_nibble(b[i + 2])) =>
+            {
+                out.push(hi << 4 | lo);
                 i += 2;
             }
             c => out.push(c),
@@ -184,6 +190,14 @@ mod tests {
             challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
+    }
+
+    #[test]
+    fn bad_percent_escapes_do_not_panic() {
+        assert_eq!(unpct("a%2Bb"), "a+b");
+        assert_eq!(unpct("%+5x"), "% 5x"); // not the byte 0x05
+        assert_eq!(unpct("\u{fffd}%\u{fffd}"), "\u{fffd}%\u{fffd}");
+        assert_eq!(unpct("%\u{e9}a"), "%\u{e9}a");
     }
 
     #[test]

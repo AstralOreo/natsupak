@@ -150,7 +150,19 @@ impl<S: SecretStore> Authenticator<S> {
                 Err(Error::OAuth { error, .. }) if error == "invalid_grant" => return Err(reauth()),
                 Err(e) => return Err(e),
             };
-            let (fresh, secrets) = self.sign_in_minecraft(&ms).await?;
+            // The refresh token rotates: keep the new one even when the
+            // Xbox/Minecraft steps fail, or the next launch needs a new sign-in.
+            let (fresh, secrets) = match self.sign_in_minecraft(&ms).await {
+                Ok(r) => r,
+                Err(e) => {
+                    let kept = AccountSecrets {
+                        ms_refresh_token: ms.refresh_token.clone(),
+                        ..secrets
+                    };
+                    let _ = self.store.save(&info.uuid, &info.username, &kept).await;
+                    return Err(e);
+                }
+            };
             if fresh.uuid != info.uuid {
                 return Err(Error::Keyring(format!(
                     "saved sign-in for {} now belongs to a different profile ({})",

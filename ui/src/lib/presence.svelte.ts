@@ -100,6 +100,6 @@ function screenPresence(): Presence | null {
       };
     }
   }
-  const [details, state] = SCREENS[route.view] ?? SCREENS.home;
+  const [details, state] = SCREENS[route.view] ?? SCREENS.instances;
   return { details, state };
 }
