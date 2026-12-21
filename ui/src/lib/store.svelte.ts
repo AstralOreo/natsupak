@@ -276,7 +276,9 @@ class AppStore {
   }
 
   error(text: string, action?: Toast["action"]) {
-    this.toasts.push({ id: ++this.#toastId, kind: "error", text, action });
+    const id = ++this.#toastId;
+    this.toasts.push({ id, kind: "error", text, action });
+    setTimeout(() => this.dismiss(id), 6000);
   }
 
   dismiss(id: number) {
