@@ -48,7 +48,9 @@
   <span class="name">
     API key
     <span class="sub">
-      {#if status?.has_key}
+      {#if status?.has_key && !status.own_key}
+        Optional. Natsupak uses its built-in key unless you save your own from console.curseforge.com.
+      {:else if status?.own_key}
         Saved in config.toml. Type a new one to replace it.
       {:else}
         Needed to browse CurseForge and to import its modpacks. Get one at console.curseforge.com.
@@ -56,8 +58,8 @@
     </span>
   </span>
   <span class="tok">
-    <input type="password" bind:value={key} placeholder={status?.has_key ? "••••••••" : "API key"} spellcheck="false" />
-    {#if status?.has_key}<button type="button" class="btn" disabled={busy} onclick={() => save("")}>Remove</button>{/if}
+    <input type="password" bind:value={key} placeholder={status?.own_key ? "••••••••" : status?.has_key ? "Built-in key" : "API key"} spellcheck="false" />
+    {#if status?.own_key}<button type="button" class="btn" disabled={busy} onclick={() => save("")}>Remove</button>{/if}
   </span>
 </div>
 <div class="actions">

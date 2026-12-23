@@ -24,8 +24,9 @@ pub struct Config {
     /// this name instead of a Microsoft account (spec §8).
     #[serde(default)]
     pub dev_offline_account: Option<String>,
-    /// CurseForge API key (from console.curseforge.com). Secret: lives only
-    /// in this file, never in the repository.
+    /// The user's own CurseForge API key (from console.curseforge.com).
+    /// Secret: lives only in this file, never in the repository. Overrides
+    /// the built-in one; read it through [`Config::curseforge_key`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curseforge_api_key: Option<String>,
     /// UI colors: the Natsupak palette (default; light/dark follows the
@@ -128,6 +129,15 @@ fn default_concurrency() -> usize {
     16
 }
 
+/// CurseForge key put into release builds: `NATSUPAK_CURSEFORGE_KEY` in the
+/// environment at compile time (a CI secret). Absent from ordinary builds.
+const BUILT_IN_CURSEFORGE_KEY: Option<&str> = option_env!("NATSUPAK_CURSEFORGE_KEY");
+
+/// The first key that is not blank, trimmed.
+fn pick_key<'a>(own: Option<&'a str>, built_in: Option<&'a str>) -> Option<&'a str> {
+    [own, built_in].into_iter().flatten().map(str::trim).find(|k| !k.is_empty())
+}
+
 /// Config folder name.
 const APP_DIR: &str = "natsupak";
 
@@ -147,6 +157,16 @@ fn config_base() -> Result<PathBuf> {
 }
 
 impl Config {
+    /// The CurseForge API key to use: the user's own, else the built-in one.
+    pub fn curseforge_key(&self) -> Option<&str> {
+        pick_key(self.curseforge_api_key.as_deref(), BUILT_IN_CURSEFORGE_KEY)
+    }
+
+    /// Whether the user saved a key of their own.
+    pub fn has_own_curseforge_key(&self) -> bool {
+        pick_key(self.curseforge_api_key.as_deref(), None).is_some()
+    }
+
     /// `$XDG_CONFIG_HOME/natsupak/config.toml`, else `~/.config/…`.
     pub fn path() -> Result<PathBuf> {
         Ok(config_base()?.join(APP_DIR).join("config.toml"))
@@ -199,6 +219,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_curseforge_key_wins_over_the_built_in_one() {
+        assert_eq!(pick_key(Some(" own "), Some("built-in")), Some("own"));
+        assert_eq!(pick_key(None, Some("built-in\n")), Some("built-in"));
+        assert_eq!(pick_key(Some("  "), Some("built-in")), Some("built-in"));
+        // An unset CI secret arrives as an empty string.
+        assert_eq!(pick_key(None, Some("")), None);
+        assert_eq!(pick_key(None, None), None);
+    }
 
     #[test]
     fn game_defaults_round_trip() {

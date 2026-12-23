@@ -98,7 +98,7 @@ cargo run -p natsu-cli -- pack import pack.mrpack [--name "My Pack"]   # new ins
 cargo run -p natsu-cli -- pack export my-world out.mrpack [--version 1.0.0] [--include config ...]
 ```
 
-Content sources: Modrinth always; CurseForge with an API key (browse, project
+Content sources: Modrinth always; CurseForge with an API key, own or built in (browse, project
 pages, install with dependencies, update checks, modpacks); Gitea when a server is
 set. CurseForge files whose authors turned off downloads in other apps are
 downloaded from CurseForge's CDN anyway (SHA-1 still checked). Live API tests: `NATSU_CF_KEY=… cargo test -p natsu-mods live -- --ignored`.
@@ -150,6 +150,12 @@ npm run tauri -- build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-
 Drop `--no-bundle` to get the NSIS installer (needs `makensis`, AUR `nsis`). Tests
 run under Wine: `cargo xwin test --target x86_64-pc-windows-msvc --workspace`. GitHub Actions (`.github/workflows/build.yml`) also builds
 both systems on every push to `main` as a check.
+
+Built-in CurseForge key: set `NATSUPAK_CURSEFORGE_KEY` in the environment when
+building and CurseForge works without a key in Settings (a user's own key still
+wins). CI takes it from the repository secret of the same name; a GitHub release
+build stops if that secret is missing. Anyone can extract the key from a
+published build, so use one made for releases only. Without the variable, users add their own key.
 
 Releases: every release must carry `SHA256SUMS.txt` and its signature,
 made with the maintainer's secret key (`rsign sign -W -s <key> SHA256SUMS.txt`,

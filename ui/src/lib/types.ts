@@ -518,7 +518,10 @@ export interface PackExport {
 }
 
 export interface CurseForgeStatus {
+  /** A key is available: the user's own or the built-in one. */
   has_key: boolean;
+  /** The user saved a key of their own. */
+  own_key: boolean;
 }
 
 export interface GiteaStatus {

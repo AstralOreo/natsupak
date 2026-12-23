@@ -33,7 +33,15 @@ jobs:
       # cannot run that script's `VAR=value cmd` form.
       TAURI_APP_PATH: ../src-tauri
       TAURI_FRONTEND_PATH: .
+      # Built into the app (natsu-core config.rs); empty = users add their own.
+      NATSUPAK_CURSEFORGE_KEY: ${{ secrets.NATSUPAK_CURSEFORGE_KEY }}
     steps:
+      - name: Release builds need the CurseForge key
+        if: inputs.tag != '' && env.NATSUPAK_CURSEFORGE_KEY == ''
+        run: |
+          echo "::error::Set the NATSUPAK_CURSEFORGE_KEY repository secret first"
+          exit 1
+
       - uses: actions/checkout@v4
 
       - name: Linux build dependencies

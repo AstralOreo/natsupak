@@ -221,7 +221,7 @@ async fn main() -> Result<()> {
         Cmd::Init { .. } | Cmd::ClientId { .. } | Cmd::CurseforgeKey { .. } => unreachable!(),
         Cmd::Account { command } => account(&auth(), command).await?,
         Cmd::Mods { command } => mods(&dl, &data, command).await?,
-        Cmd::Pack { command } => pack(&dl, &data, config.curseforge_api_key.as_deref(), command).await?,
+        Cmd::Pack { command } => pack(&dl, &data, config.curseforge_key(), command).await?,
         Cmd::Versions { all, limit } => {
             let manifest = fetch_manifest(&dl, &data).await?;
             println!("latest release: {}  snapshot: {}", manifest.latest.release, manifest.latest.snapshot);

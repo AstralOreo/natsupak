@@ -134,10 +134,10 @@ impl AppState {
         ))
     }
 
-    /// The CurseForge client, if an API key is configured.
+    /// The CurseForge client, if there is an API key (own or built in).
     pub fn curseforge(&self) -> CmdResult<natsu_mods::CurseForge> {
-        match self.config().curseforge_api_key.filter(|k| !k.trim().is_empty()) {
-            Some(key) => Ok(natsu_mods::CurseForge::new(self.dl(), key.trim())),
+        match self.config().curseforge_key() {
+            Some(key) => Ok(natsu_mods::CurseForge::new(self.dl(), key)),
             None => err("CurseForge needs an API key: run `natsu curseforge-key <key>` (it is kept in config.toml)"),
         }
     }
